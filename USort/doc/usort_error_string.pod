@@ -1,0 +1,30 @@
+=pod
+
+=head1 NAME
+
+usort_error_string - return a string explaining a usort error code
+
+=head1 SYNOPSIS
+
+  #include <usort.h>
+
+  const char* usort_error_string(int64_t error);
+
+=head1 DESCRIPTION
+
+Converts an error code (a negative integer) returned by another
+L<usort|usort> function into a string that describes the error.
+
+=head1 RETURN VALUE
+
+A pointer to an immutable zero-terminated string of characters.
+
+=head1 ERRORS
+
+None.  If I<error> is not a valid error code, the returned string will say so.
+
+=head1 SEE ALSO
+
+L<usort_create(3)|usort_create>, L<usort_sort(3)|usort_sort>,  L<usort(7)|usort>
+
+=cut

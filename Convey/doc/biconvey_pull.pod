@@ -1,0 +1,72 @@
+=pod
+
+=head1 NAME
+
+biconvey_pull - Try to retrieve a reply from a biconveyor
+
+=head1 SYNOPSIS
+
+  #include <biconvey.h>
+
+  int biconvey_pull(biconvey_t* self, void* reply);
+
+=head1 DESCRIPTION
+
+A call to B<biconvey_pull()> tries to dequeue a reply from the given
+biconveyor and store it in *I<reply>.  This function is similar to
+C<convey_pull()> except that it does not provide the caller with the
+identity of the process that sent the reply.  The reply has the size
+I<reply_bytes> given in the most recent call to C<biconvey_begin()>.
+Replies are pulled in the order of their corresponding pushes.
+
+The B<biconvey_pull()> operation is legal as long as the biconveyor I<self>
+is not dormant.  A biconveyor is dormant when first constructed, and after
+each call to C<biconvey_reset()>.
+
+=head1 RETURN VALUE
+
+The return value is C<convey_OK> (positive) on success, a negative value if
+the function was misused or an internal error occurred, and otherwise
+C<convey_FAIL> (zero).
+
+=head1 ERRORS
+
+The constants that define negative return values are not exposed, but one
+can call C<convey_error_string()> to convert an error code to a string for
+printing.  The error conditions that B<biconvey_pull()> can report include:
+
+=over
+
+=item *
+
+The given biconveyor is C<NULL>
+
+=item *
+
+The biconveyor is in the wrong state ('dormant')
+
+=item *
+
+An internal communication operation failed
+
+=back
+
+=head1 SEE ALSO
+
+L<biconvey_advance(3)|biconvey_advance>,
+L<biconvey_begin(3)|biconvey_begin>,
+L<biconvey_push(3)|biconvey_push>,
+L<biconvey_reset(3)|biconvey_reset>,
+L<convey_error_string(3)|convey_error_string>,
+L<convey_pull(3)|convey_pull>,
+L<biconveyors(7)|biconveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

@@ -1,0 +1,886 @@
+=pod
+
+=head1 NAME
+
+mpp_utilV4 - a framework for parallel applications
+
+=head1 DESCRIPTION
+
+B<Mpp_utilV4> is a framework for writing parallel applications on
+distributed memory machines. It is middle-ware which sits on top of a
+back-end communication library on the host machine. The supported
+back-ends are:
+
+=over
+
+=item *
+
+OpenSHMEM
+
+=item *
+
+MPI
+
+=item *
+
+Null/uniprocessor
+
+=back
+
+Not all functions are supported with all back-ends.  In general
+OpenSHMEM provides the most functionality. Compared to prior
+versions of mpp_util, V4 adds:
+
+=over
+
+=item *
+
+the concept of communicators
+
+=item *
+
+optional (at run time) support for thread-safety
+
+=back
+
+=head1 COMPILATION AND LINKING
+
+There are two versions of the MppUtil library: the standard version called
+B<mpp_utilV4> (for instance F<libmpp_utilV4.a>), and the profiling version
+called B<mpp_utilV4_prof> (for instance F<libmpp_utilV4_prof.a>).  The
+L<profiling features|mpp4_profile> of MppUtil are deactivated unless the
+B<mpp_utilV4_prof> version is linked.
+
+=head2 CMake
+
+B<Mpp_utilV4> provides support for easy use by CMake clients. Add the
+installation path of B<mpp_utilV4> to C<CMAKE_PREFIX_PATH>, then in your
+CMakeLists.txt do:
+
+  find_package(MppUtil)
+  target_link_libraries(a.out MppUtil::MppUtil)
+
+The profiling version is called C<MppUtil::Prof> instead.
+
+=head2 pkg-config
+
+B<Mpp_utilV4> also provides C<pkg-config> modules in the
+C<lib/pkgconfig> directory of the B<mpp_utilV4> installation path,
+which may be added to the C<PKG_CONFIG_PATH> environment variable.  The
+C<pkg-config> tool can then be used to query the specific compilation
+and linking requirements of the B<mpp_utilV4> installation; e.g.,
+
+  $ pkg-config --cflags mpp_utilV4
+  -I/opt/local/usr/OPENFLAME/1.4.2/include
+
+  $ pkg-config --libs mpp_utilV4
+  -pthread -lmpp_utilV4 -lm -lusort -lloom -lactimer -lrt
+
+=head2 Manually specifying dependencies
+
+Compilation requires including <F<mpp_utilV4.h>>. Depending on how the
+system is configured, a non-CMake client may need to add a C<-I> flag to the
+compile line so that this and other required headers are found
+(such as <F<shmem.h>> or <F<mpi.h>>).
+
+The basic dependencies for linking are:
+
+  -lmpp_utilV4 -lactimer -lm -lz [-llustreapi]
+
+The Lustre API library is only needed if the library was built with
+explicit support for Lustre; add it only if you get an
+unsatisfied reference for C<llapi_file_create>.
+
+For SHMEM, you may also need to link with C<-lshmem> or C<-loshmem>,
+though often a compiler wrapper (like C<cc> on Cray, or C<oshcc> on
+some other systems) can take care of this automatically.
+
+For MPI, you'll need to link against the appropriate set of libraries
+for your selected version of MPI, e.g.
+
+  -lmpi
+  -lmpich -lmpl -lpmi
+
+The compiler wrapper C<mpicc> can often add these libraries
+automatically, along with any related linker flags.
+In general you'll want to consult the specific build documentation for
+your machine. On some systems C<$(COMM_LDFLAGS)> will be set to
+provide the correct linking options (such as C<-L>, C<-Xlinker>, C<-rpath>,
+etc.). You'll still need to list the names of the individual
+libraries, however, as noted above.
+
+=head1 COMMUNICATORS
+
+B<Mpp_utilV4> adds the concept of MPI-like communicators. At
+initialization time the communicator of all PEs is created,
+B<MPP_COMM_WORLD>.  Additional communicators may be created by calling
+the L<split|mpp4_comm> commands.  Only regular communicators are supported at
+this time -- specifically the PE numbers must have a constant stride
+(they must form an arithmetic progression).
+
+Rather than require the user to pass a communicator to every call,
+B<mpp_utilV4> has a stack of communicators on each PE.  You use the
+push, pop, swap, and switch L<functions|mpp4_comm_stack> to manipulate this stack.
+Functions which do not explicitly specify a communicator implicitly
+use the communicator at the top of the stack, which is also known as
+B<MPP_COMM_CURR>.  At initialization time B<MPP_COMM_WORLD> is pushed
+onto the stack.  Commands which operate on the stack are
+collectives: in normal usage they invoke barriers both with respect to
+first the current communicator and then the new top of stack.
+
+Note that all threads in a PE share the same stack of communicators,
+so it is not possible for different threads on a PE to concurrently
+use different communicators.  It is the user's responsibility to
+synchronize threads when manipulating the stack of communicators.
+
+=head2 Note on communicators
+
+The author believes the stack simplifies the majority of code
+which will use B<mpp_utilV4>.  However, it would be possible to switch
+to a model with explicit communicators.  Feedback on this choice,
+including code examples, would be welcome.
+
+=head1 IDENTIFICATION
+
+Inline functions are provided to determine the PE index and the number
+of PEs: B<mpp_my_proc()> and B<mpp_procs()>.  It is usually simpler to use
+the symbols B<MY_PROC> and B<PROCS> which are defined as below:
+
+  #define MY_PROC mpp_my_proc(MPP_COMM_CURR)
+  #define PROCS   mpp_procs(MPP_COMM_CURR)
+
+In addition, commands are available to translate between relative
+(B<MPP_COMM_CURR>) and absolute (B<MPP_COMM_WORLD>) contexts:
+B<mpp_rel_to_abs_proc()> and B<mpp_my_abs_proc()>.
+
+If threading support is enabled then B<mpp_tid()> returns an ID
+unique to the calling thread.  Any further meaning of the ID depends
+on the type of thread support the user requested.
+
+=head1 THREADING
+
+At initialization time the user may optionally enable
+thread-safety. This feature is controlled by the final argument to
+B<mpp_util_init>.  MppUtil includes functions to enable
+thread-safety with Pthreads and Loom.  See L<mpp4_thread> and
+L<mpp4_init> for more details.
+
+=head1 REFERENCE
+
+B<Mpp_utilV4> provides these classes of functions and macros:
+
+=head2 Compile-time macros (see L<mpp4_macro>)
+
+=over
+
+=item MPP_USE_SHMEM - indicates use of SHMEM back-end
+
+=item MPP_USE_MPI - indicates use of MPI back-end
+
+=item MPP_NO_MIMD - indicates use of uniprocessor back-end
+
+=item MIMD - set for both SHMEM and MPI
+
+=item MPP_SHMEM_LOCK - SHMEM back-end has inter-PE locks
+
+=item MPP_SHMEM_NB - SHMEM back-end has non-blocking gets and puts
+
+=back
+
+=head2 Symmetric memory allocation (see L<mpp4_alloc>)
+
+=over
+
+=item mpp_alloc
+
+=item mpp_alloc_align
+
+=item mpp_calloc
+
+=item mpp_realloc
+
+=item mpp_free
+
+=item mpp_ptr
+
+=back
+
+=head2 All-to-all transfers (see L<mpp4_alltoall>)
+
+=over
+
+=item mpp_alltoall_create
+
+=item mpp_alltoall_init
+
+=item mpp_alltoall_tune
+
+=item mpp_alltoall
+
+=item mpp_alltoall_destroy
+
+=item mpp_alltoall_get_level
+
+=item mpp_alltoall_set_level
+
+=item mpp_alltoall_info
+
+=item mpp_alltoall_set
+
+=item mpp_alltoallv
+
+=item mpp_alltoallv_simple
+
+=back
+
+=head2 Atomic operations (see L<mpp4_atomic>)
+
+Not available on MPI.
+
+=over
+
+=item mpp_TYPE_swap - for int, long, float, double
+
+=item mpp_TYPE_fetch - for int, long, float, double
+
+=item mpp_TYPE_set - for int, long, float, double
+
+=item mpp_TYPE_fadd - for int, long
+
+=item mpp_TYPE_add - for int, long
+
+=item mpp_TYPE_cswap - for int, long
+
+=back
+
+=head2 Balancing (see L<mpp4_balance>)
+
+=over
+
+=item mpp_balance
+
+=back
+
+=head2 Barriers and synchronization (see L<mpp4_barrier>)
+
+With optional deadlock debugging enabled by environment variable.
+
+=over
+
+=item mpp_barrier
+
+=item mpp_quiet
+
+=item mpp_fence
+
+=item mpp_barrier_fuzz_init
+
+=item mpp_barrier_fuzz_start
+
+=item mpp_barrier_fuzz_stop
+
+=item MPP_DEBUG
+
+=back
+
+=head2 Broadcasts (see L<mpp4_broadcast>)
+
+=over
+
+=item mpp_broadcast64
+
+=item mpp_broadcast32
+
+=item mpp_broadcastmem
+
+=item mpp_allgather_long
+
+=item mpp_allgather_int
+
+=item mpp_allgather_double
+
+=item mpp_allgather_float
+
+=back
+
+=head2 Buffered routines (see L<mpp4_buffered>)
+
+These routines relax the usual constraint about symmetric memory objects.
+
+=over
+
+=item mpp_buffered_broadcastmem
+
+=item mpp_buffered_broadcast_string
+
+=item mpp_buffered_collect
+
+=item mpp_buffered_distribute
+
+=item mpp_buffered_send_recv
+
+=back
+
+=head2 Communicators (see L<mpp4_comm>)
+
+=over
+
+=item MPP_COMM_WORLD
+
+=item MPP_COMM_CURR
+
+=item MPP_COMM_NULL
+
+=item mpp_comm_num_free
+
+=item mpp_comm_num_in_use
+
+=item mpp_comm_id
+
+=item mpp_comm_destroy
+
+=item mpp_comm_is_equal
+
+=item mpp_comm_is_world
+
+=item mpp_comm_is_null
+
+=item mpp_comm_split
+
+=item mpp_comm_split2D
+
+=item mpp_comm_split3D
+
+=item mpp_comm_split_strided
+
+=back
+
+=head2 Communicator stack (see L<mpp4_comm_stack>)
+
+=over
+
+=item mpp_comm_push
+
+=item mpp_comm_pop
+
+=item mpp_comm_swap
+
+=item mpp_comm_switch
+
+=item mpp_comm_stack_depth
+
+=item mpp_comm_stack_is_empty
+
+=item mpp_comm_stack_is_full
+
+=back
+
+=head2 Asynchronous events (see L<mpp4_event>)
+
+Limited support with MPI.
+
+=over
+
+=item mpp_clear_event
+
+=item mpp_set_event
+
+=item mpp_test_event
+
+=back
+
+=head2 File I/O (see L<mpp4_file>)
+
+Functions supporting parallel and serial I/O
+
+=over
+
+=item mpp_open
+
+=item mpp_open_expert
+
+=item mpp_file_size
+
+=item mpp_pread_all
+
+=item mpp_close
+
+=item mpp_stat
+
+=item mpp_file_get_num_pes
+
+=item mpp_cache
+
+=item mpp_mmap
+
+=item mpp_munmap
+
+=item mpp_pread_robust
+
+=item mpp_pwrite_robust
+
+=back
+
+=head2 Blocking get, put (see L<mpp4_getput>)
+
+Not available on MPI.
+
+=over
+
+=item mpp_put
+
+=item mpp_put32
+
+=item mpp_put64
+
+=item mpp_put128
+
+=item mpp_putmem
+
+=item mpp_get
+
+=item mpp_get32
+
+=item mpp_get64
+
+=item mpp_get128
+
+=item mpp_getmem
+
+=back
+
+=head2 Hashing of objects to 64-bit values (see L<mpp4_hash>)
+
+=over
+
+=item mpp_hash_bytes
+
+=item mpp_hash_string
+
+=item mpp_vhash_format
+
+=item mpp_hash_format
+
+=item mpp_siphash
+
+=back
+
+=head2 Implicit, non-blocking get, put (see L<mpp4_getput>)
+
+Append "_nb" to any blocking get or put.
+
+C<MPP_SHMEM_NB> will be set if the feature is available, else
+blocking implementations will be used.
+
+Not available on MPI.
+
+=head2 Initialization and finalization (see L<mpp4_init>)
+
+=over
+
+=item mpp_util_init
+
+=item mpp_util_fin
+
+=item mpp_util_end
+
+=item mpp_exit
+
+=item mpp_exit2
+
+=item mpp_util_exists
+
+=item mpp_assert
+
+=back
+
+=head2 Identification (see L<mpp4_id>)
+
+=over
+
+=item mpp_my_proc, MY_PROC
+
+=item mpp_procs, PROCS
+
+=item mpp_rel_to_abs_proc
+
+=item mpp_my_abs_proc
+
+=item mpp_mimd
+
+=item mpp_hostname
+
+=item mpp_node_query
+
+=back
+
+=head2 Job distribution (see L<mpp4_job>)
+
+=over
+
+=item mpp_job_init
+
+=item mpp_job_next
+
+=item mpp_job_post_eureka
+
+=item mpp_job_next_expert
+
+=item mpp_job_next_chunk
+
+=item mpp_job_fin
+
+=item mpp_job_test_eureka
+
+=item mpp_job_get_cp_value
+
+=item mpp_job_history_set
+
+=back
+
+=head2 Inter-PE locks (see L<mpp4_lock>)
+
+Only available if C<MPP_SHMEM_LOCK> is defined.
+
+=over
+
+=item mpp_set_pe_lock
+
+=item mpp_clear_pe_lock
+
+=item mpp_test_pe_lock
+
+=back
+
+=head2 Parallel printing with verbosity (see L<mpp4_print>)
+
+=over
+
+=item mprint
+
+=item mprint_np
+
+=item mprint_world
+
+=item vmprint
+
+=item mfprint
+
+=item mfprint_np
+
+=item mfprint_world
+
+=item vmfprint
+
+=item mprint_set_level, MPP_VERBOSE
+
+=item mprint_get_level
+
+=item mprint_set_fp
+
+=item mprint_get_fp
+
+=item mprint_set_filter
+
+=item mprint_get_filter
+
+=item mprint_set_format, MPP_PRINT
+
+=item mprint_get_format
+
+=item mprint_set_ftime, MPP_FTIME
+
+=item mpp_usage
+
+=back
+
+=head2 Collective printing with verbosity (see L<mpp4_print_all>)
+
+=over
+
+=item mprint_all
+
+=item mprint_all_np
+
+=item mfprint_all
+
+=item mfprint_np
+
+=item MPP_PRINT_ALL
+
+=back
+
+=head2 Profiling (see L<mpp4_profile>)
+
+=over
+
+=item mpp_profile_new
+
+=item mpp_profile_new_detail
+
+=item mpp_profile_start
+
+=item mpp_profile_stop
+
+=item mpp_profile_stop_named
+
+=item mpp_profile_stop_user
+
+=item mpp_profile_flush
+
+=item mpp_profile_purge
+
+=item VPROF_DETAIL, VPROF_PE_LIST, VPROF_TIMES
+
+=back
+
+=head2 Scalar and vector reductions (see L<mpp4_reduce>)
+
+=over
+
+=item mpp_accum_long
+
+=item mpp_accum_double
+
+=item mpp_accum_longdouble
+
+=item mpp_max_long
+
+=item mpp_max_double
+
+=item mpp_max_longdouble
+
+=item mpp_min_long
+
+=item mpp_min_double
+
+=item mpp_min_longdouble
+
+=item mpp_xor_long
+
+=item mpp_or_long
+
+=item mpp_and_long
+
+=item mpp_equal_long
+
+=item mpp_long_is_equal (deprecated)
+
+=item mpp_accumv_long
+
+=item mpp_accumv_double
+
+=item mpp_accumv_longdouble
+
+=item mpp_maxv_long
+
+=item mpp_maxv_double
+
+=item mpp_maxv_longdouble
+
+=item mpp_minv_long
+
+=item mpp_minv_double
+
+=item mpp_minv_longdouble
+
+=item mpp_xorv_long
+
+=item mpp_orv_long
+
+=item mpp_andv_long
+
+=item mpp_equalv_long
+
+=back
+
+=head2 Reporting of timings (see L<mpp4_report>)
+
+=over
+
+=item mpp_util_summarize
+
+=back
+
+=head2 Parallel prefix scans (see L<mpp4_scan>)
+
+=over
+
+=item mpp_scan_sum_long
+
+=item mpp_scan_min_long
+
+=item mpp_scan_max_long
+
+=item mpp_scan_xor_long
+
+=item mpp_scan_sum_double
+
+=item mpp_scan_min_double
+
+=item mpp_scan_max_double
+
+=back
+
+=head2 Sorting (see L<mpp4_sortnp>)
+
+=over
+
+=item mpp4_sortnp_create
+
+=item mpp4_sortnp_destroy
+
+=item mpp4_sortnp
+
+=item mpp4_sortnp_create_expert
+
+=item mpp4_sortnp_info
+
+=item mpp4_sortnp_compute_hole
+
+=back
+
+=head2 Thread safety and control (see L<mpp4_thread>)
+
+Optional, at runtime.
+
+=over
+
+=item mpp_tid
+
+=item mpp_init_null
+
+=item mpp_init_pthread
+
+=item mpp_init_loom
+
+=item mpp_thread_ctl_loom
+
+=item Mpp_Barrier_Loom
+
+=item mpp_thread_get_level
+
+=item mpp_thread_ctl
+
+=item mpp_actimer_accumulate
+
+=item mpp_actimer_accumulate_all_modules
+
+=back
+
+=head2 Timing (see L<mpp4_time>)
+
+=over
+
+=item wall
+
+=item cpus
+
+=item mpp_nanosleep
+
+=item mpp_nanosleep2
+
+=item mpp_get_seed
+
+=item scale_time
+
+=item scale_time_short
+
+=back
+
+=head2 Point-to-point synchronization (see L<mpp4_wait>)
+
+=over
+
+=item mpp_wait_eq
+
+=item mpp_wait_ne
+
+=item mpp_wait_gt
+
+=item mpp_wait_ge
+
+=item mpp_wait_lt
+
+=item mpp_wait_le
+
+=item mpp_test_eq
+
+=item mpp_test_ne
+
+=item mpp_test_gt
+
+=item mpp_test_ge
+
+=item mpp_test_lt
+
+=item mpp_test_le
+
+=back
+
+=head1 INCLUDED BINARIES
+
+=over
+
+=item *
+
+L<mppbcast> - for broadcasting a file to many nodes
+
+=item *
+
+L<mppcksum> - for computing file checksums in parallel
+
+=item *
+
+L<mppcp> - for copying files in parallel
+
+=item *
+
+L<mpp4_do_tasks> - for farming out single-process tasks
+
+=item *
+
+L<mpp4_stragglers> - for troubleshooting communication performance
+
+=back
+
+=head1 SEE ALSO
+
+L<mpp4_macro(3)|mpp4_macro>,
+L<mpp4_alloc(3)|mpp4_alloc>,
+L<mpp4_alltoall(3)|mpp4_alltoall>,
+L<mpp4_atomic(3)|mpp4_atomic>,
+L<mpp4_balance(3)|mpp4_balance>,
+L<mpp4_barrier(3)|mpp4_barrier>,
+L<mpp4_broadcast(3)|mpp4_broadcast>,
+L<mpp4_buffered(3)|mpp4_buffered>,
+L<mpp4_comm(3)|mpp4_comm>,
+L<mpp4_comm_stack(3)|mpp4_comm_stack>,
+L<mpp4_event(3)|mpp4_event>,
+L<mpp4_file(3)|mpp4_file>,
+L<mpp4_getput(3)|mpp4_getput>,
+L<mpp4_hash(3)|mpp4_hash>,
+L<mpp4_id(3)|mpp4_id>,
+L<mpp4_init(3)|mpp4_init>,
+L<mpp4_job(3)|mpp4_job>,
+L<mpp4_lock(3)|mpp4_lock>,
+L<mpp4_print(3)|mpp4_print>,
+L<mpp4_print_all(3)|mpp4_print_all>,
+L<mpp4_profile(3)|mpp4_profile>,
+L<mpp4_reduce(3)|mpp4_reduce>,
+L<mpp4_report(3)|mpp4_report>,
+L<mpp4_scan(3)|mpp4_scan>,
+L<mpp4_sortnp(3)|mpp4_sortnp>,
+L<mpp4_thread(3)|mpp4_thread>,
+L<mpp4_time(3)|mpp4_time>,
+L<mpp4_wait(3)|mpp4_wait>
+
+=cut
+
+# references on correct man page style:
+#   man perlpodstyle
+#   man man-pages
+
+// Local Variables:
+// mode: cperl
+// End:

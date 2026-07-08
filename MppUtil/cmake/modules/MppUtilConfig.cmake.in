@@ -1,0 +1,42 @@
+cmake_minimum_required(VERSION 3.26.3)
+
+include(CMakeFindDependencyMacro)
+
+# Add required dependencies here with find_dependency
+
+if (@Actimer_FOUND@)
+  find_dependency(Actimer)
+endif()
+
+if (@Loom_FOUND@)
+  find_dependency(Loom)
+endif()
+
+if (@MPP_ENABLE_PROFILING@)
+  find_dependency(Vprof)
+endif()
+
+# The parentheses wrapping @MPI_FOUND@ and @Shmem_FOUND@ are necessary
+# to force intepretation of the empty string (e.g., when MPI is *not*
+# found) as a false value in CMake.
+if (@MPP_USE_MPI@ AND (@MPI_FOUND@))
+  find_dependency(MPI)
+endif()
+
+if (@CrayPE_FOUND@)
+  find_dependency(CrayPE)
+endif()
+
+if (@MPP_USE_SHMEM@ AND (@Shmem_FOUND@))
+  find_dependency(Shmem)
+endif()
+
+if (@USort_FOUND@)
+  find_dependency(USort)
+endif()
+
+if (@ZLIB_FOUND@)
+  find_dependency(ZLIB)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/MppUtilTargets.cmake")

@@ -1,0 +1,106 @@
+=pod
+
+=head1 NAME
+
+mpp_broadcast64, mpp_broadcast32, mpp_broadcastmem, mpp_allgather_long,
+mpp_allgather_int, mpp_allgather_double, mpp_allgather_float -
+collective broadcast and gather in symmetric memory
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ void  mpp_broadcast64     (void *dst, size_t count, int root);
+ void  mpp_broadcast32     (void *dst, size_t count, int root);
+ void  mpp_broadcastmem    (void *dst, size_t nbytes, int root);
+ void  mpp_allgather_long  (long *dst, size_t count, long value);
+ void  mpp_allgather_int   (int *dst, size_t count, int value);
+ void  mpp_allgather_double(double *dst, size_t count, double value);
+ void  mpp_allgather_float (float *dst, size_t count, float value);
+
+=head1 DESCRIPTION
+
+The first three routines perform in-place broadcasts of data from a
+specified I<root> PE.  The I<root> is an index in the current active
+communicator, so the valid range is 0..C<PROCS>-1.  All calls require
+that I<dst> be a symmetric memory location.
+
+B<mpp_broadcast64> performs a broadcast of I<count> 64-bit items.
+
+B<mpp_broadcast32> performs a broadcast of I<count> 32-bit items.
+
+B<mpp_broadcastmem> performs a broadcast of I<nbytes> bytes.
+
+B<mpp_allgather_long> gathers a single long (given by I<value>) from
+each PE and returns the concatenated array of values to every PE in
+the symmetric array given by I<dst>.  A runtime exception will be
+generated if I<count> is less than C<PROCS>.
+
+The remaining allgather routines are identical to B<mpp_allgather_long>
+except that they take different types: int, double and float respectively.
+
+=head1 NOTES
+
+Like all mpp_utilV4 collectives, these routines are not
+thread-safe. It is the user's responsibility to ensure that only a
+single thread per PE is in a collective routine at any given time.
+
+The mpp_allgather routines are included with the broadcast routines because
+they are logically equivalent to a series of broadcasts with the root PE
+varying over all the active PEs.
+
+=head1 EXAMPLES
+
+This example simply has a root PE set two values in symmetric memory
+and then send the values to all other PEs in the default communicator
+(the world communicator).
+
+ #include <mpp_utilV4.h>
+
+ int main (int argc, char *argv[])
+ {
+   argc = mpp_util_init(argc, argv, mpp_init_null(0));  // no threading
+
+   const long root = PROCS / 2;
+   const long n = 2;
+
+   const long pi = 314159265;
+   const long e  = 271828182;
+
+   //all pes allocate symmetric memory
+   long nbytes = n * sizeof(long);
+   long *dst = mpp_alloc(nbytes);
+   //only the root PE puts something in its memory
+   if (MY_PROC == root) {
+     dst[0] = pi;
+     dst[1] = e;
+   }
+
+   //do the broadcast
+   mpp_broadcastmem(dst, nbytes, root);
+
+   //everyone checks that they received the data from root
+   mpp_assert(dst[0] == pi);
+   mpp_assert(dst[1] == e);
+
+   //If code makes it to this point, we succeeded
+   mprint(0, 0, "Broadcast succeeded!\n");
+
+   mpp_free(dst);
+
+   // waits for all PEs, then tears down mpp mode and exits
+   mpp_util_end();
+}
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_alloc(3)|mpp4_alloc>
+L<mpp4_buffered(3)|mpp4_buffered>,
+L<mpp4_comm(3)|mpp4_comm>,
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

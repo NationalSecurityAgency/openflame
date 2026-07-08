@@ -1,0 +1,676 @@
+=pod
+
+=head1 NAME
+
+loom - a multithreading framework
+
+=head1 DESCRIPTION
+
+The B<loom> library provides a simple and highly portable framework for
+shared-memory multiprocessing, built on top of POSIX threads (Pthreads)
+and C11.  It is intended primarily, but not exclusively, for
+high-performance programs that want significant control over their use
+of hardware resources (such as cores and caches) and may require tight
+synchronization among groups of threads.
+
+B<Loom> is designed to support libraries of multithreaded functions,
+which can be of two types: serial and parallel.  A serial function is
+called by a single primary thread that may have worker threads associated
+with it; the function can assign tasks to those workers.  A parallel (or
+I<collective>) function is called concurrently by a set of threads;
+those threads can divide up the work and can communicate and synchronize
+with one another.
+
+This documentation pertains to B<loom> version 3.0.  The essential change
+in version 3.0 is that B<loom> now, by default, rejects the creation of
+threads that significantly oversubscribe the available hardware (see
+L<loom_create>).  Applications that use B<loom> to launch numerous threads
+for I/O must use the new creation option C<LOOM_OVERSUBSCRIBE> to bypass
+this check.
+
+=head2 Concepts
+
+B<Loom> organizes threads into collections called I<warps>.  While
+B<loom> is operating, it never creates or destroys threads, but it can
+recursively subdivide warps into smaller warps.  Thus it maintains at
+all times a tree of warps.  The I<root> warp contains all the threads,
+and every other warp consists of a subset of the threads in its parent
+warp.  At any given time, each thread is part of a smallest warp called
+its I<current> warp.  Using B<loom>, a thread can interact with other
+threads in its current warp, and it may be able to pass results up to
+its parent warp.  B<Loom> provides no way for a thread to communicate
+with, or even learn about, more distantly related threads.
+
+The basic operation in B<loom>, which any thread can perform, is to
+enqueue a I<task> for execution by a given number of threads taken from
+the current warp.  When enough threads become available, B<loom>
+directs them to execute the task, usually after arranging them into a
+new subwarp.  When the task is complete, the threads rejoin the warp
+from which the task was launched.
+
+Under B<loom>, each thread is either I<idle> (waiting for work) or
+I<active>, and each active thread belongs to a task.  Each task (not
+warp) has both a set of tasks to perform, which we call its I<subtasks>,
+and a queue of results returned by subtasks.  The threads belonging to a
+task can add tasks to its set of subtasks and look for results on its
+result queue.  They cannot add subtasks to any other set or retrieve
+results from any other queue.
+
+Each warp has one of three types: a I<parallel> warp executes a single
+parallel task; a I<serial> warp executes a single serial task; and a
+I<tangled> warp executes a dynamic collection of single-threaded tasks.
+
+=over
+
+=item *
+
+A parallel warp is created whenever a parallel task is launched.  Each
+thread begins execution in the same function.  The task completes, and the
+parallel warp is dissolved, when all threads have returned from this
+function and all subtasks are complete.  The threads in a parallel warp can
+perform collective operations such as barriers and reduction operations.
+They can also partition themselves into smaller warps by enqueuing and
+executing subtasks.  Any such subtasks enqueued by the same thread will
+launch in the order in which they were enqueued, but there is no guarantee
+about the way in which subtasks enqueued by different threads will be
+interleaved.
+
+=item *
+
+A serial warp is created whenever a serial task is launched.  In a serial
+warp, the threads are organized as a pool of workers.  One worker, called
+the I<primary> thread, begins the serial task by executing a designated
+function while the other threads are initially idle.  The primary thread, by
+enqueuing a subtask, can recruit a set of threads to perform the subtask
+within a subwarp.  Many such subwarps can be active simultaneously, and the
+primary thread can participate in one of them.  Subtasks are launched in the
+order in which they are enqueued.  A serial task completes when the
+function that its primary thread is executing returns and all its subtasks
+are complete.  At this point the serial warp dissolves.
+
+=item *
+
+A tangled warp can be created as a subwarp of a serial or parallel warp.
+It initially contains one or more I<entangled> tasks, each consisting of a
+designated function running on one thread, while the other threads are
+idle.  The only subtasks an entangled task can create are other entangled
+tasks, which are all single-threaded and which execute within the same
+tangled warp.  Any thread within the warp can execute any subtask, and
+subtasks can execute in any order.  An entangled task is complete when its
+designated function has returned and all its subtasks are complete.  The
+tangled warp dissolves when all its original entangled tasks are complete.
+
+=back
+
+Note that the definition of task completion is recursive.  A task is not
+complete until all its descendant tasks -- its subtasks, their subtasks,
+their subtasks' subtasks, and so on -- have finished executing their
+respective functions.
+
+=head2 Context
+
+Thanks to the Pthreads mechanism of thread-specific data, user code need
+not pass around any contextual data for B<loom>.  Each thread always
+knows its current warp and what task, if any, it belongs to.  The
+B<loom> API has been kept simple enough that there are no
+B<loom>-specific objects for the user to create, track, and destroy.
+
+Within a warp, each thread has a unique and unchanging thread number
+that lies in the range from 0 to the warp size minus 1.  A thread can
+always find out the size of its current warp and its thread number
+within that warp.  In addition, each warp has an identifier that
+distinguishes it from all other subwarps of its parent warp.  These
+identifiers are small nonnegative numbers, always less than the
+number of teams (see below) in the parent warp.  Warp identifiers
+can be used to allocate resources among subtasks and ensure that
+concurrently executing subtasks do not contend for the same resource.
+
+=head2 Tasks and Task Queues
+
+There is implicit synchronization at the beginning of each multithreaded
+task: the task is not launched until all the required threads are
+present.  In addition, there is an implicit barrier at the end of each
+multithreaded task: no thread is released to rejoin the parent warp
+until all the threads have finished executing the code associated with
+the task and its subtasks.  These synchronization points may cost
+some efficiency, but they make it much easier to reason about
+programs that use B<loom>.
+
+As mentioned earlier, the set of enqueued subtasks and the result queue for
+those subtasks are associated with the current I<task>, not the current
+I<warp>.  Usually there is a one-to-one correspondence between tasks and
+warps, but there is an exception for entangled tasks.  Such tasks coexist
+within a larger tangled warp and draw from that pool of threads, but they
+each track their own subtasks and results.  It would make no sense for a
+task to get results from another task's subtasks, or to wait for the
+completion of anything other than its own subtasks.
+
+=head2 Results and Result Queues
+
+The result queue associated with a task is an ordinary first-in, first-out
+queue.  Results posted by subtasks are added to the tail of the queue, and
+results are retrieved from the head.
+
+In B<loom>, results are pointers of type C<void*>.  The user is responsible
+for managing the referenced memory (if any).  The function that executes a
+serial or entangled task must return a value of type C<void*>, and this
+value, if not NULL, is added to the tail of the enqueuing task's result
+queue.  NULL results are never placed on a result queue; they are simply
+ignored.  The function that executes a parallel task has return type
+C<void>, so it returns no value.  However, any thread can call
+C<loom_post_result()> at any time to add a result to the result queue of
+its enqueuing task.
+
+A task may complete without retrieving all results from its result
+queue.  B<Loom> does not consider this behavior to be an error.  It may
+constitute a memory leak, but B<loom> cannot tell, as a C<void*> result
+may point to static data.
+
+=head2 Thread Organization
+
+To help maximize application performance, B<loom> lets user code organize
+the threads in a serial or parallel warp into a specified I<pattern>.  A
+pattern can group threads into I<teams> of a fixed size.  Each subtask will
+then execute using an integral number of teams.  B<Loom> will associate
+teams with natural hardware units such as cores, quadrants, dies, and
+sockets, to the extent that it understands the hardware structure.  The
+threads executing each subtask may thus achieve greater locality.  In
+addition, a pattern can control the number of active threads per core in
+systems that support hyperthreading.  By changing the pattern, an
+application can temporarily put some of the hyperthreads to sleep.
+
+In the default pattern, the teams have size 1 and all threads are awake.
+There are two ways to control the current pattern: on warp creation, and
+during task execution.
+
+=over
+
+=item 1.
+
+Pattern options can be supplied to functions like C<loom_create()> to set
+the initial pattern for the root warp, and to functions like
+C<loom_enqueue_serial()> and C<Loom_Split()> to set the initial pattern
+for a subwarp.
+
+=item 2.
+
+Each serial task has a stack of patterns, whose top element is the current
+pattern.  B<Loom> provides functions to
+L<push|loom_pattern> and L<pop|loom_pattern> patterns on this
+stack.  These functions ensure that no subtasks are executing when the
+pattern is changed, and they provide a way for library code to adjust the
+pattern locally without disturbing the caller's execution environment.
+
+=back
+
+For information about affinity between threads and hardware units, consult
+the documentation of L<loom_create()|loom_create> and
+L<loom_begin_pattern()|loom_pattern>.
+
+
+=head1 CONVENTIONS
+
+=head2 Function Names
+
+B<Loom> recommends and adheres to the convention that parallel functions
+have capitalized names while serial functions have lowercase names.
+Thus, collective functions such as C<Loom_Barrier()> are written with
+each word capitalized, and the functions that execute parallel tasks
+should be written the same way.
+
+=head2 Return Values
+
+When a B<loom> function returns an C<int> that represents a status code,
+zero indicates success and nonzero values indicate errors or other
+unexpected conditions.  Many B<loom> functions, however, return no value
+because we deem it unlikely that the calling code could respond to errors
+in a useful way.
+
+=head2 Error Handling
+
+In many cases B<loom> can detect that an operation is structurally
+impossible: for instance, when a serial task invokes an operation that
+is valid only for parallel tasks, or vice versa.  Such errors signify
+blatant program bugs and cannot be handled gracefully, so the defined
+behavior is for B<loom> to abort the process with an error message.
+Similarly, if B<loom> ever detects that deadlock is inevitable, it
+aborts the process.
+
+When a recoverable error occurs in a B<loom> function that returns no status
+code, B<loom> is allowed, but not required, to emit an error message to
+standard error.  (Such an occasion can arise when the caller has provided a
+nonsensical option value.)  The preferred behavior is for B<loom> to emit a
+message the first time each particular error occurs, but to throttle
+further messages in such a way that the user cannot be overwhelmed with
+messages.
+
+=head2 Uninitialized Loom
+
+The functions C<loom_exists()>, C<loom_default_threads()>,
+C<loom_create()>, C<loom_create_spmd()>, C<loom_create_tangled()>, and
+C<loom_destroy()> may be called at any time.  B<Loom> functions that return
+identifiers and warp sizes may also be called at any time.  Whenever
+C<loom_exists()> would return C<false>, the functions C<loom_warp_size()>,
+C<loom_global_size()>, and C<loom_threads_per_core()> return 0, while the
+functions C<loom_thread_id()>, C<loom_global_id()>, and C<loom_warp_id()>
+return -1.  If any other B<loom> function is called at a time when
+C<loom_exists()> would return 0, then its behavior is undefined.
+
+A library may wish to export a function that can be called either by a
+serial task or by a thread that has not initialized B<loom>.  Such a
+function should check whether B<loom> is already operating, and if not,
+call C<loom_create()> before proceeding and call C<loom_destroy()>
+before returning.  See L<loom_create()|loom_create> for an example.
+
+
+=head1 REFERENCE
+
+This section provides a brief API reference for B<loom>.  Each function or
+group of closely related functions then has its own manual page.
+
+=head2 Initialization and Finalization
+
+=over
+
+=item C<int loom_create(int n_threads, uint64_t options);>
+
+L<Initializes|loom_create> B<loom> with a serial root warp executing the
+calling function as a serial task.  Returns a status code.
+
+=item C<int loom_create_spmd(int n_threads, int argc, char *argv[],
+uint64_t options);>
+
+L<Initializes|loom_create_spmd> B<loom> with a parallel root warp
+executing C<main()> as a parallel task.  When the main task is complete,
+the process exits with the status returned by thread 0.
+
+=item C<int loom_create_tangled(int n_threads, uint64_t options);>
+
+L<Initializes|loom_create> B<loom> with a tangled root warp executing
+the calling function as an entangled task.  Returns a status code.
+
+=item C<int loom_destroy(uint64_t options);>
+
+L<Terminates|loom_create> the operation of B<loom>, and releases all
+resources held by the B<loom> library if the C<LOOM_CLEANUP> option is
+given.  Returns a status code.
+
+=back
+
+=head2 Accessors
+
+=over
+
+=item C<int loom_exists(void);>
+
+Returns 0 if B<loom> is not currently in operation, and otherwise returns one
+of the positive integers C<LOOM_PARALLEL_WARP>, C<LOOM_SERIAL_WARP>, and
+C<LOOM_TANGLED_WARP> according to the type of the current warp.
+
+=item C<int loom_default_threads(void);>
+
+L<Suggests|loom_default_threads> an appropriate number of threads to use
+when starting B<loom>.  This value is read from the environment variable
+C<LOOM_THREAD_COUNT> if possible, and otherwise is determined in a
+platform-specific way.  In the absence of other information,
+C<loom_default_threads()> tries to determine the number of physical CPU
+cores available to the operating system and returns this number, even if
+a core is capable of executing more than one thread simultaneously.
+
+=item C<int loom_warp_size(void);>
+
+Returns the number of threads in the current warp.
+
+=item C<int loom_thread_id(void);>
+
+Returns the thread number of the current thread, a nonnegative number
+less than C<loom_warp_size()>.
+
+=item C<int loom_global_size(void);>
+
+Returns the number of threads in the root warp.
+
+=item C<int loom_global_id(void);>
+
+Returns the global ID number for the current thread, which is its
+thread number in the root warp.
+
+=item C<int loom_warp_id(void);>
+
+Returns a "child number" for the current warp: a nonnegative number that
+distinguishes it from all other subwarps of its parent.  (This is B<not>
+a unique ID for the warp and cannot be used to determine whether the
+warp is the root warp.)  The identifier of the root warp is zero.  For
+any other warp, the warp ID is less than the number of teams in the
+parent warp.
+
+=item C<int loom_threads_per_core(void);>
+
+Determines, to the best of B<loom>'s knowledge, the number of loom
+threads per physical core, rounded up to an integer.
+
+=item C<int loom_current_cpu(void);>
+
+Returns a nonnegative integer ID for the CPU on which the current
+thread is executing, or a negative value in case of error.  Distinct
+CPUs have distinct IDs, but no other properties of IDs can be assumed.
+
+=item C<int loom_get_affinity(uint64_t options, uint64_t cpu_mask[]);>
+
+L<Retrieves|loom_affinity> a bitvector that describes the set of processing
+units on which the current thread or process may execute.  The return value
+is the length of the bitvector (in bits), or zero in case of failure.
+
+=item C<const char* loom_error_string(int code);>
+
+Returns an immutable string that explains the meaning of the given B<loom>
+error code, such as a nonzero return value from C<loom_create()>.
+
+=item C<const char loom_version[];>
+
+A string that identifies the version of B<loom>: for example, "C<3.0.0>".
+
+=back
+
+=head2 Operations for All Tasks
+
+=over
+
+=item C<void loom_enqueue_parallel(int n_threads, void (*Parallel)(void*),
+void* arg, uint64_t options);>
+
+L<Enqueues|loom_enqueue> a parallel task to be executed in a parallel
+subwarp.  (Not available from an entangled task.)
+
+=item C<void loom_enqueue_parallel_with_affinity(int n_threads,
+void (*Parallel)(void*), void* arg, uint64_t options, uint64_t cpu_mask[]);>
+
+Like L<loom_enqueue_parallel()|loom_enqueue>, but the threads executing the
+parallel task are temporarily rebound to hardware units as specified by the
+given mask and options.  (Not available from an entangled task.)
+
+=item C<void loom_enqueue_serial(int n_threads, void* (*serial)(void*),
+void* arg, uint64_t options);>
+
+L<Enqueues|loom_enqueue> a serial task to be executed in a serial
+subwarp.  (Not available from an entangled task.)
+
+=item C<void loom_enqueue_tangled(int n_threads, void* (*tangled)(void*),
+void* arg, uint64_t options);>
+
+L<Enqueues|loom_enqueue> an entangled task to be executed in a tangled
+subwarp containing the given number of threads.  (Not available from an
+entangled task.)
+
+=item C<void* loom_get_result(void);>
+
+L<Retrieves|loom_get_result> one result from the executed subtasks;
+returns NULL if there are no more non-NULL results.
+
+=item C<int loom_poll_result(void** result, double wait,
+uint64_t options);>
+
+L<Retrieves|loom_get_result> one result, if possible, from the current
+task's result queue.  Optionally times out when the given interval has
+elapsed.  Optionally helps work on subtasks until a result is available.
+
+=item C<void loom_post_result(void* result, uint64_t options);>
+
+L<Posts|loom_post_result> a result to the parent task's result queue.
+Calling this function from the root task is an error.
+
+=back
+
+=head2 Operations for Parallel Tasks
+
+=over
+
+=item C<void loom_ravel(void* (*tangled)(void*), void* arg, uint64_t
+options);>
+
+L<Enqueues|loom_enqueue> an entangled subtask, which will run on a single
+thread during the next call to C<Loom_Execute()>.  Any thread may call
+C<loom_ravel()>; this is not a collective operation.
+
+=item C<void Loom_Execute(void);>
+
+L<Executes|loom_execute> all the tasks enqueued with
+C<loom_enqueue_parallel()>, C<loom_enqueue_serial()>, and/or
+C<loom_enqueue_tangled()>, running each one in its own subwarp.  After they
+are complete, executes all the tasks enqueued with C<loom_ravel()>,
+converting the parallel warp temporarily to a tangled warp for this
+purpose.  Returns only when all these subtasks are complete.
+
+=item C<void Loom_Barrier(void);>
+
+Blocks until all threads in the warp have called C<Loom_Barrier()>.
+
+=item C<uint64_t Loom_Reduce_Integer(uint64_t value, loom_op_t op);>
+
+Performs one of the available reduction operations on unsigned 64-bit
+integers and returns the result to every thread in the warp.  The
+operations include C<LOOM_OP_ADD>, C<LOOM_OP_OR> (bitwise OR),
+C<LOOM_OP_AND> (bitwise AND), C<LOOM_OP_XOR> (bitwise XOR),
+C<LOOM_OP_MIN> (minimum as unsigned integers), and C<LOOM_OP_MAX>
+(maximum as unsigned integers).
+
+=item C<uint64_t Loom_Scan_Integer(uint64_t value, loom_op_t op);>
+
+Similar, but performs an exclusive prefix scan: if thread I<i> provides
+value I<x>[I<i>], then thread I<i> receives I<x>[0] I<op> I<x>[1] I<op>
+... I<op> I<x>[I<i>-1].
+
+=item C<double Loom_Reduce_Floating(double value, loom_op_t op);>
+
+Same as C<Loom_Reduce_Integer()> but operates on double-precision
+floating-point values.  Valid operations include C<LOOM_OP_ADD>,
+C<LOOM_OP_MIN>, and C<LOOM_OP_MAX>.
+
+=item C<double Loom_Scan_Floating(double value, loom_op_t op);>
+
+Same as C<Loom_Reduce_Floating()> but performs an exclusive prefix scan: if
+thread I<i> provides value I<x>[I<i>], then thread I<i> receives I<x>[0]
+I<op> I<x>[1] I<op> ... I<op> I<x>[I<i>-1].
+
+=item C<void Loom_Broadcast(int source, size_t n_bytes, void* data);>
+
+Copies the given amount of data from the location provided by the thread
+with ID I<source> to the locations provided by the other threads.
+
+=item C<bool Loom_Begin_Serial(void);>
+
+L<Converts|loom_begin_serial> the task from parallel to serial
+temporarily.  One thread is chosen to be the primary, and on this thread
+the function returns C<true>. The other threads become workers and do
+not return until the primary thread calls C<loom_end_serial()>, at which
+point they return C<false>.
+
+=item C<int Loom_Split(int color, uint64_t options);>
+
+L<Splits|loom_split> the current parallel warp into parallel subwarps, one
+for each value of I<color> provided by at least one thread, and associates
+each subwarp with a new parallel task. The return value is the caller's
+C<loom_thread_id()> in the new subwarp. These IDs are in the same order as
+the thread IDs in the parent warp.
+
+=item C<void Loom_Join(void);>
+
+L<Terminates|loom_split> the current parallel task, which must have been
+created by C<Loom_Split()>.  After all sibling tasks have done so, the
+parent warp is reinstated and execution continues in the parent task.
+
+=back
+
+=head2 Operations for Serial Tasks
+
+=over
+
+=item C<void loom_wait(void);>
+
+Helps complete the current task's subtasks, and returns only when all
+those subtasks are complete.
+
+=item C<void loom_end_serial(void);>
+
+L<Returns|loom_begin_serial> to parallel mode, provided that the warp
+previously called C<Loom_Begin_Serial()>. Otherwise calling this
+function is an error.
+
+=item C<loom_begin_pattern(uint64_t options);>
+
+Perform loom_wait(). Then L<push|loom_pattern> onto the pattern stack
+a thread configuration defined by the options.
+
+=item C<void loom_end_pattern(void);>
+
+Perform loom_wait(). Then L<pop|loom_pattern> a thread configuration
+off the pattern stack, if possible.
+
+=back
+
+=head2 Operations for Entangled Tasks
+
+=over
+
+=item C<void loom_ravel(void* (*tangled)(void*), void* arg, uint64_t
+options);>
+
+L<Enqueues|loom_enqueue> an entangled subtask, which will run on a single
+thread in the same tangled warp.
+
+=item C<void loom_wait(void);>
+
+Helps complete the current task's subtasks, and returns only when all those
+subtasks are complete.
+
+=back
+
+=head2 Convenience Macros
+
+=over
+
+=item C<LOOMIFY_PARALLEL(sclass, Parallel, type1, param1, ..., typen, paramn)>
+
+L<Loomifies|loomify> a function C<Parallel()> with I<n> parameters and
+return type C<void>, making the declarations necessary to launch it as a
+parallel task.
+
+=item C<LOOMIFY_SERIAL(sclass, serial, type1, param1, ..., typen, paramn))>
+
+L<Loomifies|loomify> a function C<serial()> with I<n> parameters and return
+type C<void*> so that it can be launched as a serial or entangled task.
+
+=item C<LOOMIFY_TANGLED(sclass, tangled, type1, param1, ..., typen, paramn))>
+
+Equivalent to C<LOOMIFY_SERIAL>, but suggests that the function C<tangled()>
+will only be used by entangled tasks.
+
+=item C<LOOM_TASK(func, arg1, ..., argn)>
+
+L<Produces|loomify> the necessary arguments to a C<loom_enqueue> function to
+create a task that invokes the loomified function C<func()>.
+
+=back
+
+
+=begin comment
+
+=head2 Memory Management
+
+=over
+
+=item C<void* loom_copy(size_t n_bytes, void* data);>
+
+Copies I<n_bytes> of I<data> to a block of memory newly allocated by
+malloc(3), and returns a pointer to this block.  This is a convenience
+function to help pass arguments to tasks.
+
+=back
+
+=end comment
+
+=head1 ENVIRONMENT VARIABLES
+
+Loom examines several environment variables to tune its behavior.
+
+=head2 Thread Count
+
+These environment variables control how many threads B<loom> creates for
+its thread pool.
+
+=over
+
+=item B<LOOM_THREAD_COUNT>
+
+This environment variable specifies the desired return value from
+loom_default_threads(3), and thus how many threads each B<loom>
+initialization function (like loom_create(3)) should set up by default.
+
+=item B<LOOM_OVERSUBSCRIBE>
+
+If this environment variable is set to a nonzero value, then the B<loom>
+creation functions allow any number of threads to be created, and never
+return the error C<LOOM_TOOMANY>.
+
+=item B<SLURM_CPUS_PER_TASK>
+
+This environment variable specifies how many threads B<loom> should create for its
+thread pool. It is only examined if C<SLURM_NTASKS> is also set, I<and> none of
+C<LOOM_THREAD_COUNT>, C<LOOM_CPU_SET>, or C<LOOM_LOCALITY_SET> are set. Do not
+set this environment variable manually; it will be set by the Slurm(1) runtime
+when appropriate.
+
+=item B<ALPS_APP_DEPTH>
+
+This environment variable specifies how many threads B<loom> should create for its
+thread pool. It is only examined if none of C<LOOM_THREAD_COUNT>,
+C<LOOM_CPU_SET>, or C<LOOM_LOCALITY_SET> are set. Do not set this environment
+variable manually; it will be set by the ALPS runtime when appropriate.
+
+=back
+
+=head2 Thread Binding
+
+These environment variables control how B<loom> binds threads to execution units.
+
+=over
+
+=item B<LOOM_BIND>
+
+Normally, B<loom> will bind threads to hardware execution units as described in
+loom_create(3). Setting the environment variable C<LOOM_BIND> to 0 will override
+this behavior and cause B<loom> to not bind threads. C<LOOM_BIND> will be ignored
+if it is set to any value other than 0.
+
+=back
+
+=head2 Thread Stack Size
+
+=over
+
+=item B<LOOM_STACK_SIZE>
+
+This environment variable can be used to specify a size, in bytes, for the stack
+of each thread that B<loom> creates. It will be ignored if it is non-numeric or if
+it is less than C<PTHREAD_STACK_MIN>.
+
+=back
+
+=head1 SEE ALSO
+
+L<Loom_Begin_Serial(3)|loom_begin_serial>, L<loom_create(3)|loom_create>,
+L<loom_create_spmd(3)|loom_create_spmd>, L<loom_enqueue_parallel(3)|loom_enqueue>,
+L<loom_get_affinity(3)|loom_affinity>,
+L<loom_get_result(3)|loom_get_result>, L<loom_post_result(3)|loom_post_result>,
+L<loom_split(3)|loom_split>, L<LOOMIFY_PARALLEL(3)|loomify>,
+pthreads(7)
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

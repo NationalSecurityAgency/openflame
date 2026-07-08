@@ -1,0 +1,103 @@
+=pod
+
+=head1 NAME
+
+loom_get_affinity - retrieve CPU binding of this thread or process
+
+=head1 SYNOPSIS
+
+  #include <loom.h>
+
+  int loom_get_affinity(uint64_t options, uint64_t cpu_mask[]);
+
+=head1 DESCRIPTION
+
+This function retrieves a bitvector that identifies which processing units
+(hardware threads) the current thread can execute on, or if the I<options>
+include C<LOOM_AVAILABLE>, which processing units are available to the
+entire process.  The latter units are those that
+C<loom_enqueue_parallel_with_affinity()> can employ.  A call to
+B<loom_get_affinity()> returns the number of bits in the bitvector, and if
+I<cpu_mask> is not NULL, it writes the bitvector to the array I<cpu_mask>[]
+in little-endian fashion: processing unit I<n> corresponds to the bit
+C<UINT64_C(1) << n%64> in C<cpu_mask[n/64]>.  Each bit is set if the
+corresponding processing unit is available, and cleared if the unit is
+unavailable.
+
+The numbering of processing units depends on the I<options>.  If the option
+C<LOOM_CPU_SET> is present, then processing units are indexed "physically"
+as defined by the operating system.  If the option C<LOOM_LOCALITY_SET> is
+present, then processing units are indexed "logically" in an
+implementation-defined way such that the valid indices are consecutive
+integers starting at 0, and proximity of indices reflects proximity of
+units in the system topology.  The two numbering schemes agree with those
+used by C<loom_create()> and its relatives; see the documentation of
+L<loom_create()|loom_create> for further information.
+
+=head1 OPTIONS
+
+The I<options> argument is the bitwise OR of one or more of the following
+values.  It must contain either C<LOOM_CPU_SET> or C<LOOM_LOCALITY_SET> but
+not both.
+
+=over
+
+=item C<LOOM_AVAILABLE>
+
+Asks for the set of processing units available to the entire process,
+as constrained by the loom environment variables, rather
+than the set of processing units to which the current thread is bound.
+
+=item C<LOOM_CPU_SET>
+
+Requests that I<cpu_mask> use "physical" numbers as defined by the
+operating system.
+
+=item C<LOOM_LOCALITY_SET>
+
+Requests that I<cpu_mask> use "logical" numbers in which each hardware unit
+corresponds to a contiguous interval of numbers.
+
+=back
+
+=head1 RETURN VALUE
+
+On success, the return value is an integer greater than the largest
+processing unit number (of the requested type) on the current system.  On
+failure, the return value is zero.
+
+=head1 ERRORS
+
+If the affinity cannot be determined, then B<loom_get_affinity()> returns
+zero and does not touch I<cpu_mask>.
+
+If neither C<LOOM_CPU_SET> or C<LOOM_LOCALITY_SET> is part of the
+I<options>, or if both are, then C<LOOM_CPU_SET> is assumed and a message
+may be printed to standard error.
+
+=head1 NOTES
+
+Once can call B<loom_get_affinity()> with I<cpu_mask> equal to C<NULL> to
+determine the required length of the I<cpu_mask> array.  (Divide by 64 and
+round up.)
+
+The function B<loom_get_affinity()> is provided to help support thread
+binding via C<loom_enqueue_parallel_with_affinity()>.  Alternatively, one
+can often control the affinity between threads and hardware units by
+careful use of teams: see L<loom_begin_pattern()|loom_pattern>.
+
+=head1 SEE ALSO
+
+L<loom_create(3)|loom_create>,
+L<loom_enqueue_parallel_with_affinity(3)|loom_enqueue>,
+L<loom(7)|loom>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

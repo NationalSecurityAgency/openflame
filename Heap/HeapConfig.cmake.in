@@ -1,0 +1,7 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+# Add required dependencies here with find_dependency
+
+include("${CMAKE_CURRENT_LIST_DIR}/HeapTargets.cmake")

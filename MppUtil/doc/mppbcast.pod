@@ -1,0 +1,116 @@
+=pod
+
+=head1 NAME
+
+mppbcast - efficiently distribute files to every compute node in a parallel job
+
+=head1 SYNOPSIS
+
+ mppbcast [options] (-f <file_list> | -i <in_dir>) -o <out_dir>
+
+=head1 DESCRIPTION
+
+The B<mppbcast> program efficiently copies all the files in the globally
+accessible location given by either the I<file_list> or I<in_dir> argument
+to the location I<out_dir> on every compute node. This only makes sense if
+I<out_dir> is a node-local location, such as C</tmp>.
+
+If B<-f> I<file_list> option is used, then I<file_list> refers to a simple
+text file containing one path per line.  These can be paths relative to the
+current working directory.  If the B<-i> I<in_dir> option is used, then all
+regular files in the directory (those whose C<stat.st_mode> bits include
+C<S_ISREG>) are selected.  This directory is not searched recursively.
+
+The B<-o> I<out_dir> option is mandatory.  Note that no nesting is
+possible: no matter how the input files are nested in the I<file_list>, the
+output files end up at the top level of the I<out_dir>.
+
+=head1 OPTIONS
+
+When an option value is marked with an asterisk (*), it means that
+the value is measured in bytes and accepts an optional suffix:
+
+  {k, m, g, t, p} for 1024^{1,2,3,4,5}
+  {K, M, G, T, P} for 1000^{1,2,3,4,5}
+
+For instance, C<1g> would mean 1 GiB or 1,073,741,824 bytes.
+
+=over
+
+=item B<-b> I<value>*
+
+Set the symmetric buffer size, that is, the maximum amount of memory to
+use per broadcast operation.  In general larger values will be better as
+the number of iterations required is roughly the sum of the file sizes
+divided by the symmetric buffer size.  The default for I<value> is 4 GiB.
+
+You may need to set an environment variable, either C<SMA_SYMMETRIC_SIZE>
+or C<SHMEM_SYMMETRIC_SIZE>, in order to support large values.  For instance,
+in bash,
+
+  export SMA_SYMMETRIC_SIZE=8g
+
+would allow for a maximum buffer size of about 8 GiB.
+
+=item B<-c> I<value>*
+
+Set the maximum size for individual reads and writes to I<value>.  Values
+of moderate size (e.g., 32 MiB) tend to be good.  The default value is the
+symmetric buffer size divided by 128.
+
+=item B<-m> I<flag>
+
+If I<flag> is nonzero, allows for multiple concurrent writers per node.
+This makes sense if SHMEM "intranode optimization" is available, and
+otherwise will probably hurt performance.
+
+=item B<-q> I<flag>
+
+Control whether B<mppbcast> suppresses timing details: 0 means no, 1 means
+yes.  The default is to print timing details.
+
+=item B<-r>
+
+Do everything, including reads of input files, except do not write the
+output files.
+
+=item B<-t>
+
+Just do a quick test run, which involves C<stat>-ing all the input files
+and reporting any errors.
+
+=item B<-u> I<mode>
+
+Set the umask to I<mode> for new files.  The default is 077.
+
+=back
+
+=head1 NOTES
+
+1. A typical way to use this application would be to do a Slurm allocation
+first, then C<srun> a broadcast operation to stage files, then C<srun> the
+actual application.
+
+2. Only files with nonzero length are broadcast.
+
+3. One simple way to make a file list would be to use find, e.g.
+
+  % find <my_in_dir> -type f > my_file_list.txt
+
+=head1 EXAMPLE
+
+  % export SMA_SYMMETRIC_SIZE=8g
+  % srun -n 1024 ./mppbcast -f thelist.txt -o /dev/shm/test -b 8g
+
+Note: this example writes to the linux ramdisk, which consumes RAM on
+the node. It's important to clean this up, else you'll consume RAM
+indefinitely, even for other people's subsequent jobs.
+
+On many machines, a better choice would be a local flash device and/or
+C</tmp>.
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

@@ -1,0 +1,22 @@
+# Ignore Emacs backup files
+*~
+# Ignore files created by autoconf
+m4/
+aclocal.m4
+autom4te.cache/
+compile
+config.guess
+config.h.in
+config.sub
+configure
+depcomp
+install-sh
+ltmain.sh
+Makefile.in
+missing
+test-driver
+# Ignore files created by pod translators
+actimer.7
+actimer.html
+pod2htmd.tmp
+pod2htmi.tmp

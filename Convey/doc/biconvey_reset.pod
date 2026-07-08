@@ -1,0 +1,73 @@
+=pod
+
+=head1 NAME
+
+biconvey_reset - terminate a communication session
+
+=head1 SYNOPSIS
+
+  #include <biconvey.h>
+
+  int biconvey_reset(biconvey_t* self);
+
+=head1 DESCRIPTION
+
+The collective B<convey_reset()> operation restores the conveyor to a
+pristine state, aside from any statistics it maintains.  This operation is
+legal if the local state of I<self> is 'complete', which means that the
+most recent call to C<biconvey_advance()> on I<c> returned C<convey_DONE>.
+If the operation is legal on every process and is called collectively, then
+it succeeds and changes the local state to 'dormant'.
+
+Calling B<biconvey_reset()> on a dormant biconveyor is allowed, and has no
+effect.
+
+=head1 RETURN VALUE
+
+The return value is C<convey_OK> (positive) on success or negative on failure.
+
+=head1 ERRORS
+
+A negative return value can be turned into a printable string by calling
+C<convey_error_string()>.  Errors that may be reported include:
+
+=over
+
+=item *
+
+The biconveyor is C<NULL>
+
+=item *
+
+The biconveyor is in the wrong state (not 'complete' or 'dormant')
+
+=item *
+
+The current (mpp_utilV4) communicator is wrong: not the one used to
+construct the biconveyor
+
+=back
+
+=head1 NOTES
+
+It is not necessary to call B<biconvey_reset()> just before calling
+B<biconvey_free()>.
+
+=head1 SEE ALSO
+
+L<biconvey_advance(3)|biconvey_advance>,
+L<biconvey_begin(3)|biconvey_begin>,
+L<biconvey_free(3)|biconvey_free>,
+L<convey_error_string(3)|convey_error_string>,
+L<convey_reset(3)|convey_reset>,
+L<biconveyors(7)|biconveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

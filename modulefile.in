@@ -1,0 +1,44 @@
+#%Module########################################
+##
+##
+##      OPENFLAME Module
+##
+
+proc ModulesHelp { } {
+        puts stderr "Sets up the paths you need to use OPENFLAME.\nPOC: openflame@nsa.gov"
+}
+
+conflict openflame
+
+set sys         [uname sysname]
+set base        @CMAKE_INSTALL_PREFIX@
+set ver         @MODULEFILE_VERSION@
+set network     "@MPPUTIL_NETWORK_BACKEND@"
+set path        $base
+
+if { ( [ module-info mode load ] || [ module-info mode switch2 ] ) &&
+     [ regexp {(alpha|beta)} [ module-info name ] ] } {
+    puts stderr "WARNING: As a pre-release, [ module-info name ] may be modified or removed without notice!"
+} elseif { ( [ module-info mode load ] || [ module-info mode switch2 ] ) &&
+     [ regexp {(pre|rc[0-9]+)} "$ver" ] } {
+    puts stderr "WARNING: As a pre-release or release candidate, openflame/$ver may be removed without prior notice!"
+}
+
+if { $sys == "Linux" } {
+    prepend-path PATH $path/bin
+    prepend-path CPATH $path/include
+    prepend-path PKG_CONFIG_PATH $path/lib/pkgconfig
+    prepend-path CMAKE_PREFIX_PATH $path/lib
+    prepend-path LIBRARY_PATH $path/lib
+    prepend-path MANPATH $path/share/man
+
+    setenv OPENFLAME_VER $ver
+    setenv OPENFLAME_LD_LIBRARY_PATH $path/lib/shared
+    setenv OPENFLAME_PREFIX $path
+    module-whatis "OpenFlame($ver) with MppUtil network backend: $network"
+    # If Jemalloc is used
+    if { @JEMALLOC_MODULE@ } {
+      module-whatis "Loom is built with Jemalloc"
+      module load jemalloc/5.3.0
+    }
+}

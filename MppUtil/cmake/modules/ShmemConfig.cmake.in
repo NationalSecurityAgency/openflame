@@ -1,0 +1,45 @@
+cmake_minimum_required(VERSION 3.26.3)
+
+include(CMakeFindDependencyMacro)
+
+# User-facing options
+set(SHMEM_DETECT OFF CACHE BOOL "Detect OpenSHMEM from user environment (default: OFF)")
+
+# Remove implicit link directories under /opt/{local, cray, mellanox}
+get_property(enabled_languages GLOBAL PROPERTY ENABLED_LANGUAGES)
+foreach(lang IN LISTS enabled_languages)
+  list(FILTER CMAKE_${lang}_IMPLICIT_LINK_DIRECTORIES
+    EXCLUDE REGEX "/opt/(local|cray|mellanox)")
+endforeach()
+
+# By default (see SHMEM_DETECT above), look for SHMEM in the user's
+# environment; e.g., via 'module load shmem'.
+if(SHMEM_DETECT)
+  list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/modules")
+  if(@CrayPE_FOUND@)
+    list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/../CrayPE/modules")
+  endif()
+  find_package(Shmem)
+  if(Shmem_FOUND)
+    return()
+  endif()
+  # If SHMEM cannot be found, print a warning and default to the SHMEM
+  # installation used when Openflame was installed.
+  message(STATUS "Shmem not found; using installation default")
+  unset(Shmem_FOUND)
+  set(SHMEM_DETECT OFF CACHE BOOL "Detect OpenSHMEM from user environment (default: OFF)" FORCE)
+  if(@CrayPE_FOUND@)
+    list(REMOVE_ITEM CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/../CrayPE/modules")
+  endif()
+endif()
+
+# Internal cache variables
+set(SHMEM_VERSION "@SHMEM_VERSION@" CACHE INTERNAL "OpenSHMEM Specification version" FORCE)
+set(SHMEM_VENDOR_STRING "@SHMEM_VENDOR_STRING@" CACHE INTERNAL "OpenSHMEM implementation vendor string" FORCE)
+
+# Add required dependencies here with find_dependency
+if(@CrayPE_FOUND@)
+  find_dependency(CrayPE REQUIRED)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/ShmemTargets.cmake")

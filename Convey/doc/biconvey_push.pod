@@ -1,0 +1,78 @@
+=pod
+
+=head1 NAME
+
+biconvey_push - Try to send a query through a biconveyor
+
+=head1 SYNOPSIS
+
+  #include <biconvey.h>
+
+  int biconvey_push(biconvey_t* self, const void* query, int64_t pe);
+
+=head1 DESCRIPTION
+
+The function B<biconvey_push()> is similar in most respects to the conveyor
+function C<convey_push()>.  It tries to send a I<query> item to the process
+of index I<pe>; this index is relative to communicator used to construct
+the conveyor.  The query will eventually yield a reply, which the caller
+will obtain by calling C<biconvey_pull()>.  The I<query> has the size
+I<query_bytes> given in the most recent call to C<biconvey_begin()>.
+
+The B<biconvey_push()> operation is legal only if the local state of the
+biconveyor I<self> is 'working', which means that a communication session
+has been started by C<biconvey_begin()> and this process has not
+subsequently called C<biconvey_advance()> with second argument I<done> =
+C<true> (asserting that no further pushes will happen).
+
+=head1 RETURN VALUE
+
+The return value is C<convey_OK> (positive) on success, or C<convey_FAIL>
+(zero) if the query could not be pushed (due to lack of buffer space).  A
+negative return value means that the function was used incorrectly, e.g.,
+the I<pe> argument was out of range, or an internal error occurred.
+
+=head1 ERRORS
+
+The constants that define negative return values are not exposed, but one
+can call C<convey_error_string()> to convert an error code to a string for
+printing.  The error conditions that B<biconvey_push()> can report include:
+
+=over
+
+=item *
+
+The biconveyor is C<NULL>
+
+=item *
+
+The biconveyor is not in the 'working' state
+
+=item *
+
+The I<pe> argument is out of range
+
+=item *
+
+An internal communication operation failed
+
+=back
+
+=head1 SEE ALSO
+
+L<biconvey_advance(3)|biconvey_advance>,
+L<biconvey_begin(3)|biconvey_begin>,
+L<biconvey_pull(3)|biconvey_pull>,
+L<convey_error_string(3)|convey_error_string>,
+L<convey_push(3)|convey_push>,
+L<biconveyors(7)|biconveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

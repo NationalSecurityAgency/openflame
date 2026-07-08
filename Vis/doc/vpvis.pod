@@ -1,0 +1,307 @@
+=pod
+
+=head1 NAME
+
+vpvis - a visualization tool for vprof trace data
+
+=head1 SYNOPSIS
+
+ vpvis [OPTION...] data_directory [data_directory...]
+ vpvis [-dx?V] [-f HEX] [-i PATH] [-k INTEGER] [-m INTEGER] [-n INTEGER]
+            [-o PATH] [-s INTEGER] [-t INTEGER] [--usage]
+            data_directory [data_directory...]
+
+=head1 DESCRIPTION
+
+B<vpvis> is an interactive visualization tool for F<vprof> trace
+data.
+
+B<vpvis> loads trace data from the directory provided, and performs
+some simple preprocessing to set a unified time base across all
+PEs. It loads only the files in the data directory that start with
+digits [0-9]. It is recommended that each file containing PE trace
+data should be given by "<PE number>.<hostname>"; this is the format
+used by F<vprof>.
+
+B<vpvis> opens a window showing the trace data and provides
+several controls that allow the user to interact with the data (see
+L<CONTROLS|/CONTROLS>).
+
+=head1 OPTIONS
+
+=over
+
+=item B<data_directory>
+
+The path to the data directory holding the data files (one file for
+each PE). NOTE: This is required. Optionally, multiple directories can
+be provided to put multiple program traces in a single window (this is
+an expert feature that is rarely needed).
+
+=item B<-d, --doc>
+
+Print documentation of keystroke and mouse controls.
+
+=item B<-f, --filter-mask>=filter
+
+Filter mask (hex) of op code classes to load (e.g., use 0x1800 to get only
+PROF_OP_CLASS_USER_0 and PROF_OP_CLASS_USER_1).
+
+=item B<-i, --input-params>=inputfile
+
+<inputfile> is the path to a parameter file (written by a previous
+session of vpvis). This allows the user to easily reload a specific
+scene that was saved by the visualizer.
+
+=item B<-k, --pe-stride>=pe_stride
+
+Load files stepping by <pe_stride> files in the sorted list of valid
+files. That is, load every n-th data file for n=<pe_stride>.
+
+=item B<-m, --sample-limit>=max_pe_sample_cnt
+
+Load at most <max_pe_sample_cnt> samples from each PE file.
+
+=item B<-n, --npes>=num_pes
+
+<num_pes> is the maximum number of PE files to load from each data
+directory.
+
+=item B<-o, --output-params>=outputfile
+
+<outputfile> is the base path for a parameter file to be written to
+disk. Use the "w" key to write parameters to a file named
+"<outputfile>.<timestamp>" (several parameter files can be written in
+one session).
+
+=item B<-s, --sample-offset>=starting_sample_index
+
+Display data starting at sample number <starting_sample_index>. NOTE:
+The entire file will be loaded and scanned for processing, but only
+the samples starting at <starting_sample_index> will remain in memory.
+
+=item B<-t, --nthreads>=num_threads
+
+Run B<vpvis> with <num_threads> loom threads.
+
+=item B<-x, --no-interpolation>
+
+Turn off the interpolation of samples that accounts for variation in
+the PE clocks (turned off when more than one data directory is
+provided).
+
+=item B<-?, --help>
+
+Display usage information and the full help B<vpvis> help menu.
+
+=item B<--usage>
+
+Give a short usage message.
+
+=item B<-V, --version>
+
+Print the version string.
+
+=back
+
+=head1 ENVIRONMENT VARIABLES
+
+B<VPROF_DISABLE_MODULE>=<module_list>
+
+    The <module_list> is a comma-separated list of module ids (or hyphenated module ranges, with optional
+    strides) for which profile data should be ignored when loading data from the data directory.
+
+=head1 DETAILS
+
+The F<vprof> library save profiling data at runtime. See the F<vprof>
+man page for more information.
+
+=head2 MODULES
+
+The module identifies which library or application created the sample.
+A module id must be chosen by the developer and used in each start/stop
+call to B<vprof>.
+
+=head2 OPCODES
+
+The opcode identifies the operation that was profiled.
+
+=head2 OTHER PE
+
+Some operations interact with other PEs. Remote atomics and
+point-to-point (P2P) operations like Get and Put originate from one PE
+and communicate with another PE. The id of the other PE is stored in
+the sample. This value is used by B<vpvis> as described in
+L<LAYOUT OF THE WINDOW|/LAYOUT OF THE WINDOW>. In the case of P2P
+operations, the data field contains the number of bytes transferred
+to the other PE. This is also used by B<vpvis>.
+
+=head2 LAYOUT OF THE WINDOW
+
+When B<vpvis> first starts, there are two visible window panes. The
+larger pane (on top) is the detail view and it displays a view of the
+profile data where time is shown left to right (the start of the
+program is on the left, and the end of the program is at the
+right). The PEs are shown in rows (ordered by the PE id)
+from top to bottom. For each sample in the display window, a line is
+drawn that covers the interval [sample.start, sample.stop]. The color
+and the vertical offset (within the PE's row) of the line are both
+determined by the opcode of the sample.
+
+The smaller pane at the bottom of the window, shows the same
+information as the detailed view, but it is always zoomed out to give
+a full view of the data set. The region with the white background
+represents the valid space (PE x time) of the program. The vertical
+black bar shows the position of time 0. In this pane, the mouse can be
+used to drag a rectangular box to zoom the detail view to the region
+encompassed by the box.
+
+There are three main modes in vpvis. The default mode described
+above is the OPCODES mode. Use the "m" to cycle through the modes.
+Pressing the "m" key once will switch to "OTHER PE" mode so the lines
+drawn now display operations that involve communication with other
+PEs. This includes atomics and P2P operations (i.e., Gets and
+Puts). In this mode, the vertical spacing within the PE space is
+determined by the other PE id. Sync operations, like barriers, also
+appear in this window for reference, and they are placed at the top of
+the PE space. In "OTHER PE" mode, the space bar toggles the color
+mode; in the secondary color mode, P2P operations become a function of
+the data field (i.e., the size of the data transfer).
+
+Pressing "m" again switches to the DATA mode. In DATA mode the
+vertical offset is determined by the value in the data field of the
+sample. The vertical space is scaled so that the minimum and maximum
+data values for each opcode are at the bottom and top (respectively) of
+the PE's row.
+
+Pressing the "x" key opens another pane that at the top of the
+window. This window displays a matrix that represents (roughly) the
+transfer or P2P operations in the portion of the data set shown in the
+detail view (the center pane). The (i,j) entry of the displayed matrix
+shows the transfer rate from PE i to PE j. If only atomic operations
+are being shown (see L<CONTROLS: Filters|/CONTROLS>), this pane shows
+the issue rates of atomics from PE i to PE j.
+
+When the mouse is over the transfer pane, the keys used to zoom (see
+L<CONTROLS|/CONTROLS>) will zoom the transfer window. The vertical
+zoom (PE) of the transfer pane and the detail pane are linked, but the
+horizontal zoom (time or remote PE) is not. Similarly when the mouse
+is over the detail view, the horizontal zoom is limited to the detail
+view.
+
+=head2 CONTROLS
+
+The following is a list of key and mouse controls for B<vpvis>:
+
+=head3 B<  Keystroke               Actions>
+
+B<  Help>
+
+  h                       Print this help menu
+
+B<  Modes/Views>
+
+  m                       Change mode (cycles through OPCODES, OTHER PE, and DATA modes)
+  x                       Show transfer rates (P2P or atomic rates from PE i to PE j)
+  d                       Toggle decimation of samples (ON: helps performance, but
+                           doesn't display all samples)
+  t                       Toggle separation of threads within PE space
+  l                       Cycle through line/starting point/end point modes
+  c                       Cycle through color modes
+  -/+                     Decrease/increase marker depth
+
+B<  Filters>
+
+  n                       Invert filters (Shift-n clears all filters)
+  0                       Show only samples from module 0
+  Alt-f                   Show only the selected opcode (set by right clicking on a sample)
+  Ctrl-f                  Show only the selected module (set by right clicking on a sample)
+  Shift-<filter-key>      Toggle filtering for <filter-key> class (show/hide the opcode class)
+  Space                   Change opcode color mode to differentiate within opcode classes
+
+B<  Analytics>
+
+  1                       Compute bandwidth or atomics/sec for samples in time window
+  2                       Count the number of samples visible in the current detail window
+  3                       Compute the average message size
+  4                       Look for PE with low barrier time (straggler)
+  s                       Snap to boundary of visible PEs and print a summary of visible
+                           samples according to opcode
+  Alt-h                   Print a histogram of the visible samples for the selected
+                           opcode
+
+B<  Navigation>
+
+  r                       Reset to original scene
+  Shift-r                 Reset to original scene, but keep markers in place
+  z                       Horizontal zoom to markers
+  Alt-z                   Horizontal zoom to markers
+  Shift-z                 Vertical zoom to markers
+  Alt-Shift-z             Zoom to markers (horizontal and vertical)
+  i                       Zoom in horizontally
+  o                       Zoom out horizontally
+  Shift-s                 Sync data to latest sync that stopped prior to the sync point
+  e                       Show/hide text in scene
+  Home/End                Vertical zoom out/in
+  Insert/Delete           Horizontal zoom out/in
+  PgUp/PgDn               Increase/decrease contrast (OTHER PE mode and transfer rates)
+  Arrow Keys              Pan up/down/left/right
+  Ctrl-z                  Undo
+  Ctrl-Shift-z            Redo
+
+B<  Control>
+
+  Ctrl-p                  Print the current parameters
+  w                       Write a screenshot to a .bmp file
+  Shift-w                 Write the current parameters to a file
+  v                       Print the version string
+  Alt-q                   Quit
+  Shift-q                 Quit
+
+=head3 B<  Mouse Click             Actions>
+
+B<  Mouse Over Detail View>
+
+  Left click and drag     Grab detail view and pan with mouse
+  Right click             Show detail of sample under mouse pointer
+  Middle click            Show detail of sample under mouse without clearing other summaries
+  Ctrl-click              Set left, right, or left and right markers to the start, end, or
+                           start and end of the sample under the mouse when clicking the
+                           left, right, or middle mouse buttons respectively.
+  Ctrl-shift-click        Print details of PE samples at time of mouse pointer
+  Scroll                  Zoom (in/out) centered at mouse pointer
+  Alt-scroll              Horizontal zoom (in/out) centered at mouse pointer
+  Shift-scroll            Vertical zoom (in/out) centered at mouse pointer
+  Alt-left                Set left marker
+  Alt-right               Set right marker
+  Shift-left              Set top marker
+  Shift-right             Set bottom marker
+
+B<  Mouse Over Overview>
+
+  Button down             Set 1st corner of zoom window
+  Button up               Set 2nd corner of zoom window and zoom to window
+
+
+=head1 DEPENDENCIES
+
+B<vpvis> depends on F<bitops.h>, F<vprof.h>, F<libloom>, and F<libSDL>.
+
+=head1 BUGS
+
+B<vpvis> can grab control of the mouse pointer even when behind
+another open window. Bringing the B<vpvis> window to the foreground
+and minimizing it or killing the B<vpvis> window with Alt-q (or
+Shift-q) is usually sufficient to regain control of the mouse pointer.
+
+=head1 SEE ALSO
+
+L<vprof(3)|vprof>,
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_profile(3)|mpp4_profile>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+
+import subprocess
+import os
+
+def execute(command):
+    P = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    P.wait()
+    return (P.returncode, P.stdout.readlines(), P.stderr.readlines())
+
+def check(path):
+    
+    """
+    >>> check('slice-it')
+    (0, [b'length : 14\\n', b'74 68 69 73 20 69\\n', b'length : 4\\n', b'68 69 73 20\\n', b'length : 14\\n', b'74 68 69 73 20 69\\n', b'length : 4\\n', b'68 69 73 20\\n', b'length : 14\\n', b'74 68 69 73 20 69\\n', b'length : 4\\n', b'69 73 20 69\\n'], [])
+
+    """
+
+    return execute('./mfile-slice ' + path)
+
+if __name__ == "__main__":
+    import doctest
+
+    os.remove('slice-it') if os.path.exists('slice-it') else None
+    
+    with open('slice-it', 'w') as io:
+        io.write("this is a test")
+        io.close()
+
+    doctest.testmod(raise_on_error=True)
+
+    os.remove('slice-it')

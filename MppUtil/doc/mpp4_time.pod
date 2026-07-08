@@ -1,0 +1,130 @@
+=pod
+
+=head1 NAME
+
+wall, cpus, mpp_nanosleep, mpp_nanosleep2, mpp_get_seed, scale_time, scale_time_short -
+basic timing information
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ double wall          (void);
+ double cpus          (void);
+ int    mpp_nanosleep (long nsec);
+ int    mpp_nanosleep2(long nsec, mpp_ns_opts_t opt);
+ uint64_t mpp_get_seed(void);
+ double scale_time      (double secs, const char **scale);
+ double scale_time_short(double secs, const char **scale);
+
+=head1 DESCRIPTION
+
+The B<wall> and B<cpus> functions provide basic timing information:
+
+=over
+
+=item * B<wall> returns wall clock seconds as a double.
+
+=item * B<cpus> returns the sum of system and user time as a double.
+
+=back
+
+The B<mpp_nanosleep> function pauses execution for >= I<nsec> nanoseconds.  Note
+that I<nsec> is allowed to exceed 10^9. It may spin or sleep depending on the
+values of I<nsec> and I<opt.spin_thresh_nsec> (see L<NANOSLEEP DETAILS>). 
+B<mpp_nanosleep2> provides more fine-grained control over this behavior, see 
+defaults below.
+
+B<mpp_get_seed> returns a random-ish 64-bit value on each call. This
+call is not collective and, in general, different PEs will get
+different values.  The current implementation uses the
+C<rand_get_system> call provided by <F<bitops.h>>.
+
+The functions B<scale_time> and B<scale_time_short> take a
+number of seconds in I<secs> and convert them to a more meaningful (to
+humans) scale, ranging from seconds (no conversion) to millennia.  The
+value returned by the function is the new converted value and I<scale>
+points to a string which describes the new units.  The only difference
+between the two functions is that B<scale_time_short> gives a I<scale>
+string which is only 3-4 characters long, while B<scale_time> is more
+verbose.  The supported units are:
+
+ scale_time:        seconds, minutes, hours, days, years, millennia
+ scale_time_short:  secs,    mins,    hrs,   days, yrs,   Kyrs
+
+=head1 NANOSLEEP DETAILS
+
+B<mpp_nanosleep> really calls B<mpp_nanosleep2> with default values (MPP_NS_DEFAULTS)
+for these elements of the struct:
+
+ typedef struct {
+   int64_t spin_thresh_nsec;  // if <= this value, spin rather than sleep (default: 0.25 msec)
+   bool no_pause;             // disable PAUSE/YIELD in spin loop (default: false)
+   int max_eintr_retries;     // max retries on EINTR (default: 10)
+ } mpp_ns_opts_t;
+
+By default we spin for a value of I<nsec> <= MPP_NS_SPIN_THRESH, and we call nanosleep()
+for values >= MPP_NS_SLEEP_THRESH--which is defined to be (1 + MPP_NS_SPIN_THRESH). But
+the user can completely control this behavior by setting the struct values and calling
+B<mpp_nanosleep2>. Some details on the other struct elements:
+
+=over
+
+=item max_eintr_retries - limits the number of times we'll continue sleeping after being interrupted by a signal. Set to 0 to disable retries.
+
+=item no_pause - by default we save energy by calling PAUSE(x86) or YIELD(ARM). Setting to true disables this.
+
+=back
+
+=head1 RETURN VALUES
+
+B<wall> and B<cpus> return timing information as noted above.
+B<mpp_nanosleep> and B<mpp_nanosleep2> returns 0 on success and a negative value otherwise.
+B<scale_time> and B<scale_time_short> return the scaled time value.
+
+=head1 NOTES
+
+1. B<wall> uses L<clock_gettime(2)> with CLOCK_MONOTONIC.  It attempts to synch
+these times across nodes so that all start counting at 0 for a parallel job.
+
+2. B<cpus> uses L<getrusage(3)>.
+
+3. The functions are useful for basic timing purposes. For more detailed cpu timing,
+see L<actimer>.
+
+4. B<mpp_get_seed> does not return cryptographically strong random values,
+but the resulting PRNG seeds should be adequate for simulations and
+benchmarking, for instance.
+
+5. The B<scale_time> and B<scale_time_short> functions pick the
+smallest units such that the returned value is at most 99.9.
+
+=head1 EXAMPLES
+
+ // Simple sleep for 1 millisecond
+ mpp_nanosleep(1.0e6);
+ 
+ // Force nanosleep (no spinning), bail on first interrupt
+ mpp_ns_opts_t opts = {
+   .spin_thresh_nsec = 0,
+   .max_eintr_retries = 0
+ };
+ mpp_nanosleep2(500000, opts);
+
+=head1 BUGS
+
+B<mpp_get_seed> doesn't really belong on this man page, although it does
+incorporate the current time in some cases.
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<gettimeofday(2)>,
+L<getrusage(3)>,
+L<actimer>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

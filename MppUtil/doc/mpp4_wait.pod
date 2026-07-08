@@ -1,0 +1,143 @@
+=pod
+
+=head1 NAME
+
+mpp_int_wait_eq, mpp_int_wait_ne, mpp_int_wait_gt, mpp_int_wait_ge, mpp_int_wait_lt, mpp_int_wait_le,
+mpp_int_test_eq, mpp_int_test_ne, mpp_int_test_gt, mpp_int_test_ge, mpp_int_test_lt, mpp_int_test_le,
+mpp_long_wait_eq, mpp_long_wait_ne, mpp_long_wait_gt, mpp_long_wait_ge, mpp_long_wait_lt, mpp_long_wait_le,
+mpp_long_test_eq, mpp_long_test_ne, mpp_long_test_gt, mpp_long_test_ge, mpp_long_test_lt, mpp_long_test_le -
+point-to-point synchronization
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ // wait and test for ints
+ void  mpp_int_wait_eq (int *var, int value);
+ void  mpp_int_wait_ne (int *var, int value);
+ void  mpp_int_wait_gt (int *var, int value);
+ void  mpp_int_wait_ge (int *var, int value);
+ void  mpp_int_wait_lt (int *var, int value);
+ void  mpp_int_wait_le (int *var, int value);
+ bool  mpp_int_test_eq (int *var, int value);
+ bool  mpp_int_test_ne (int *var, int value);
+ bool  mpp_int_test_gt (int *var, int value);
+ bool  mpp_int_test_ge (int *var, int value);
+ bool  mpp_int_test_lt (int *var, int value);
+ bool  mpp_int_test_le (int *var, int value);
+
+ // wait and test for longs
+ void  mpp_long_wait_eq (long *var, long value);
+ void  mpp_long_wait_ne (long *var, long value);
+ void  mpp_long_wait_gt (long *var, long value);
+ void  mpp_long_wait_ge (long *var, long value);
+ void  mpp_long_wait_lt (long *var, long value);
+ void  mpp_long_wait_le (long *var, long value);
+ bool  mpp_long_test_eq (long *var, long value);
+ bool  mpp_long_test_ne (long *var, long value);
+ bool  mpp_long_test_gt (long *var, long value);
+ bool  mpp_long_test_ge (long *var, long value);
+ bool  mpp_long_test_lt (long *var, long value);
+ bool  mpp_long_test_le (long *var, long value);
+
+=head1 DESCRIPTION
+
+The wait and test functions allow for efficient point-to-point
+synchronization.  They support C<int> and C<long> types.
+The B<wait> calls block on the calling PE until the
+corresponding condition is met:
+
+=over
+
+=item * B<mpp_*_wait_eq>: I<*var> == I<value>
+
+=item * B<mpp_*_wait_ne>: I<*var> != I<value>
+
+=item * B<mpp_*_wait_gt>: I<*var> >  I<value>
+
+=item * B<mpp_*_wait_ge>: I<*var> >= I<value>
+
+=item * B<mpp_*_wait_lt>: I<*var> <  I<value>
+
+=item * B<mpp_*_wait_le>: I<*var> <= I<value>
+
+=back
+
+Note that the remote PE that updates (by put or atomic) the
+location given by I<*var> likely needs to make an B<mpp_fence>
+or B<mpp_quiet> call to
+make sure that remote operations are not reordered in an
+undesired way.  For instance, B<mpp_fence> can ensure that user
+data is delivered to a remote PE prior to the update of a flag that
+the remote PE is calling B<mpp_*_wait_*> on.
+
+The test functions are similar to the wait ones except that they do not block.
+Instead they return a boolean reflecting whether the specified condition is
+true or false.
+
+=head1 NOTES
+
+Originally these routines were only implemented for type C<long> and had
+function names without the type embedded in them, e.g. C<mpp_wait_eq>,
+C<mpp_test_lt>, etc.  For backward compatibility these names are still
+supported and operate on longs:
+
+  mpp_wait_eq, mpp_wait_ne, mpp_wait_gt, mpp_wait_ge,
+  mpp_wait_lt, mpp_wait_le, mpp_test_eq, mpp_test_ne,
+  mpp_test_gt, mpp_test_ge, mpp_test_lt, mpp_test_le
+
+=head1 EXAMPLES
+
+The example below uses a trigger to allow PEs to begin doing "work"
+based on the popcnt of the PE id. The idea is to trigger waves
+of PEs to do work based on some condition, which is useful in parallel
+codes that do not have uniform parallelism throughout their execution.
+An example is a parallel backsolve in a linear algebra problem.
+
+  #include <mpp_utilV4.h>
+  #include <bitops.h>
+
+  int main (int argc, char *argv[])
+  {
+    argc = mpp_util_init(argc, argv, mpp_init_null(0));  // no threading
+
+    //code must use a power of two PEs
+    mpp_assert(_popcnt(PROCS) == 1);
+
+    //trigger used to start a PE on its 'work'
+    static long trigger = 0;
+
+    //PEs block here if trigger != popcount of MY_PROC
+    mpp_long_wait_eq (&trigger, _popcnt(MY_PROC));
+
+    //PE 0 starts and changes the trigger for all PEs of density 1
+    //The PEs of density 1 then enter this code and 
+    for (long i = 1; i < PROCS; i<<=1) {
+      //work function might go here; the sleep is a stand-in for testing
+      mpp_nanosleep(1000000000);
+
+      if ((i & MY_PROC) == 0) {
+        long pe = MY_PROC ^ i;
+        mpp_long_fadd(&trigger, 1, pe);
+      }
+    }
+
+    //Since the PEs are not synchronized, you are likely to see these
+    //in a somewhat scrambled order
+    mprint(MY_PROC, 0, "All done on level %ld\n", _popcnt(MY_PROC));
+
+    // waits for all PEs, then tears down mpp mode and exits
+    mpp_util_end();
+  }
+
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_barrier(3)|mpp4_barrier>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

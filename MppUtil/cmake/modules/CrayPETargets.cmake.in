@@ -1,0 +1,88 @@
+#----------------------------------------------------------------
+# Manually created CMake target import file
+#----------------------------------------------------------------
+
+cmake_minimum_required(VERSION 3.26.3)
+
+# Commands may need to know the format version.
+set(CMAKE_IMPORT_FILE_VERSION 1)
+
+# Normally, we would protect here against multiple inclusion by
+# returning at the `return()` below.
+#
+# Here, we skip this return() and ensure the existing target includes
+# the properites stored in this file.
+set(_targetsDefined)
+set(_targetsNotDefined)
+set(_expectedTargets)
+foreach(_expectedTarget CrayPE)
+  list(APPEND _expectedTargets ${_expectedTarget})
+  if(NOT TARGET ${_expectedTarget})
+    list(APPEND _targetsNotDefined ${_expectedTarget})
+  endif()
+  if(TARGET ${_expectedTarget})
+    list(APPEND _targetsDefined ${_expectedTarget})
+  endif()
+endforeach()
+if("${_targetsDefined}" STREQUAL "${_expectedTargets}")
+  unset(_targetsDefined)
+  unset(_targetsNotDefined)
+  unset(_expectedTargets)
+  set(CMAKE_IMPORT_FILE_VERSION)
+  # keep these commented; see note above
+  # cmake_policy(POP)
+  # return()
+endif()
+if(NOT "${_targetsDefined}" STREQUAL "")
+  message(FATAL_ERROR "Some (but not all) targets in this export set were already defined.\nTargets Defined: ${_targetsDefined}\nTargets not yet defined: ${_targetsNotDefined}\n")
+endif()
+unset(_targetsDefined)
+unset(_targetsNotDefined)
+unset(_expectedTargets)
+
+# Create imported target CrayPE
+if(NOT (TARGET CrayPE))
+  add_library(CrayPE INTERFACE IMPORTED GLOBAL)
+endif()
+
+set(CRAYPE_VERSION             "@CRAYPE_VERSION@")
+set(CRAYPE_TARGET_ARCH         "@CRAYPE_TARGET_ARCH@")
+set(CRAYPE_COMPILE_DEFINITIONS "@CRAYPE_COMPILE_DEFINITIONS@")
+set(CRAYPE_COMPILE_FEATURES    "@CRAYPE_COMPILE_FEATURES@")
+set(CRAYPE_COMPILE_OPTIONS     "@CRAYPE_COMPILE_OPTIONS@")
+set(CRAYPE_INCLUDE_DIRECTORIES "@CRAYPE_INCLUDE_DIRECTORIES@")
+set(CRAYPE_LINK_DIRECTORIES    "@CRAYPE_LINK_DIRECTORIES@")
+set(CRAYPE_LINK_LIBRARIES      "@CRAYPE_LINK_LIBRARIES@")
+set(CRAYPE_LINK_OPTIONS        "@CRAYPE_LINK_OPTIONS@")
+
+include(CheckCCompilerFlag)
+check_c_compiler_flag("-add-rpath" flag_valid)
+if(flag_valid)
+  list(INSERT CRAYPE_LINK_OPTIONS 0 "-add-rpath")
+endif()
+
+# Add the properties to the CrayPE target
+foreach(prop IN ITEMS
+    COMPILE_DEFINITIONS
+    COMPILE_FEATURES
+    COMPILE_OPTIONS
+    INCLUDE_DIRECTORIES
+    LINK_DIRECTORIES
+    LINK_LIBRARIES
+    LINK_OPTIONS)
+  if(CRAYPE_${prop})
+    # If the target wasn't created here, it may already have some of
+    # these properties set.  We append the property components we want
+    # and remove any duplicates.
+    get_target_property(curr CrayPE INTERFACE_${prop})
+    if("${curr}")
+      list(APPEND curr ${CRAYPE_${prop}})
+      list(REMOVE_DUPLICATES curr)
+      set_target_properties(CrayPE PROPERTIES INTERFACE_${prop} "${curr}")
+    else()
+      set_target_properties(CrayPE PROPERTIES INTERFACE_${prop} "${CRAYPE_${prop}}")
+    endif()
+  endif()
+endforeach()
+
+set(CMAKE_IMPORT_FILE_VERSION)

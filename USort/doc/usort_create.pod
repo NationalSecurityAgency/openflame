@@ -1,0 +1,364 @@
+=pod
+
+=head1 NAME
+
+usort_create - create a sorter object
+
+=head1 SYNOPSIS
+
+  #include <usort.h>
+
+  int64_t usort_create(int64_t n_items, size_t s_item,
+                       const uint64_t mask[], size_t s_scratch,
+                       uint64_t options, usort_t** sorter);
+
+=head1 DESCRIPTION
+
+Creates a sorter designed to sort up to I<n_items> items of size
+I<s_item> bytes under the given I<mask>, limiting the amount of scratch
+space to I<s_scratch> bytes.  On success, it stores this sorter in
+C<*>I<sorter>; on failure, it writes C<NULL> to C<*>I<sorter>.
+
+Despite the name "usort", the option C<USORT_UNIFORM> that indicates
+uniform keys is not the default; it must be specified explicitly.
+
+The item size can be any positive value up to 65535 bytes, but sorting
+is particularly efficient only for certain sizes: anything up to 16 bytes,
+along with 18, 20, 22, 24, 28, and 32 bytes.  The array I<mask> must
+have length at least ceil(S<I<s_item> / 8>).
+
+If the scratch limit I<s_scratch> has the special value C<USORT_NOBOUND>,
+then the sorter will use as much scratch space as it needs for maximum
+efficiency.  This amount may be somewhat greater than
+S<I<n_items> * I<s_item>> bytes.
+Typically, however, the sorter prefers to use a small amount of scratch
+space; see L</NOTES> below.  If you wish to constrain the amount of
+scratch space used, and you are not using the C<USORT_STABLE> option,
+then S<I<n> << 19> is usually a good choice for I<s_scratch>, where I<n>
+is the number of threads (the argument of the C<USORT_THREADS> option).
+
+=head1 OPTIONS
+
+The I<options> argument is a sum, or bitwise OR, of any consistent set
+of the of the following options.  Four of the options, namely
+C<USORT_THREADS>, C<USORT_INDEXBITS>, C<USORT_THUMBBITS>, and
+C<USORT_COUNTBITS>, have an integer argument; see L</Numerical Options>
+and L</EXAMPLES>.
+
+=head2 Key-Related Options
+
+=over
+
+=item C<USORT_UNIFORM>
+
+Tailors the sorter to expect items with uniformly distributed keys.
+
+=item C<USORT_REVERSE>
+
+Requires the sorter to put the keys in decreasing order rather than
+increasing order.
+
+=item C<USORT_STABLE>
+
+Insists on stable sorting: items with equal keys must retain their
+original order.  Efficient stable sorting currently requires a lot of
+scratch space, so the combination of this option with a restrictive
+I<s_scratch> parameter may result in the C<USORT_CANNOTFIT> error.
+
+=item C<USORT_UNSTABLE>
+
+Allows unstable sorting.  This option is the default and may be omitted.
+
+=item C<USORT_PAREMASK>
+
+Asks the sorter, when presented with data, to make an initial scan over
+the keys and remove all bits from the mask where the underlying key bits
+are constant.  This option, which makes sense only for nonuniform keys,
+is somewhat double-edged.  If the keys lie in a small range, shrinking
+the mask can greatly reduce the number of sorting passes and improve
+performance.  On the other hand, if the mask ends up with many holes
+in it, then performance can degrade.
+
+=back
+
+=head2 Data Motion Options
+
+=over
+
+=item C<USORT_AMPLETARGET>
+
+This option is redundant unless both C<USORT_DISJOINT> and
+C<USORT_COMPRESS> are specified.  It says that the output array is large
+enough to hold a complete, properly aligned copy of the input array.
+That is, the output array has enough space for the input array and
+whatever padding is needed to align it properly.  (When compressing, the
+alignment restriction on the input may be stricter than that on the
+output.)
+
+=item C<USORT_COMPRESS>
+
+Asks for compressed sorting: the output items will be trimmed to remove
+the top I<n> bits of the key (which must be contiguous) and all bits
+above them, where I<n> is the given number of thumb bits.  An integral
+number of bytes will be removed, so some of the I<n> bits may remain.
+
+=item C<USORT_DISTRIBUTE>
+
+(UNIMPLEMENTED) Prepares the sorter to distribute items into buckets based
+on the top I<n> bits of key, where I<n> is the given number of index bits.
+Within the buckets, items will then be sorted on the remaining key bits, if
+any.  A sorter created with this option can only be used to call
+L<usort_distribute()|usort_distribute>, not L<usort_sort()|usort_sort> or
+L<usort_sort_expert()|usort_sort>.  (NOTE: L<usort_distribute()|usort_distribute>
+does not yet exist.)
+
+=item C<USORT_DISJOINT>
+
+Tells the sorter that sorting will be done from an input array to
+a disjoint output array.  This option is mutually exclusive with
+C<USORT_OVERLAP>.
+
+=item C<USORT_OVERLAP>
+
+Tells the sorter that sorting will be done from an input array to an
+output array that may overlap the beginning of the input array.  The
+output array might also be identical to or disjoint from the input
+array, but it cannot begin at an address that is within and not at the
+very beginning of the input array.  This option implies
+C<USORT_AMPLETARGET>.
+
+=item C<USORT_KILLUNIQUES>
+
+Requests a sorter that is intended only to look for duplicate keys,
+and hence may discard any item whose key is unique (although it is
+not required to do so).
+
+=back
+
+=head2 Numerical Options
+
+=over
+
+=item C<USORT_THREADS>
+
+If the option C<USORT_THREADS>(I<n>) is present, it requests a sorter
+that uses I<n> threads internally.  The absence of this option
+is equivalent to C<USORT_THREADS>(1).  The maximum value of I<n> is
+the constant C<USORT_MAXTHREADS>.
+
+=item C<USORT_COUNTBITS>
+
+If the option C<USORT_COUNTBITS>(I<n>) is present with S<I<n> E<gt> 0>,
+it tells the sorter that it will be given an array of counts whose I<k>th
+element (counting from zero) is the number of items whose top I<n> key
+bits have the value I<k>.  Having such counts available can speed up the
+sorting slightly.  This option should only be used if the caller can
+provide the counts without scanning the data to be sorted.
+
+=item C<USORT_INDEXBITS>
+
+If the option C<USORT_INDEXBITS>(I<n>) is present with S<I<n> E<gt> 0>,
+it indicates that the sorter will be used to distribute items into 2^I<n>
+buckets.  The option C<USORT_DISTRIBUTE> must also be present.
+
+=item C<USORT_THUMBBITS>
+
+If the option C<USORT_THUMBBITS>(I<n>) is present with S<I<n> E<gt> 0>,
+it requests a sorter that can return, for every I<n>-bit unsigned
+integer I<t>, the position in the output array where the top I<n> bits
+of the key (complemented if C<USORT_REVERSE> is specified) first equals
+or exceeds I<t>.  The option C<USORT_DISTRIBUTE> must be absent.
+
+=back
+
+=head2 Miscellaneous Options
+
+=over
+
+=item C<USORT_FULLYALIGNED>
+
+Promises that each data pointer passed to L<usort_sort()|usort_sort>
+will be aligned to the largest power of 2 that divides the relevant item
+size, which may improve efficiency.  If this promise is broken and
+C<USORT_STRICT> was not specified, the sorter will still work but may be
+slower than necessary.
+
+=item C<USORT_STRICT>
+
+Asks that L<usort_sort()|usort_sort> return an error code if any of the
+sorter's assumptions other than key uniformity is violated.  These
+assumptions include the maximum number of items to sort, the number
+of threads available, and pointer alignment.
+
+=item C<USORT_FASTADVICE>
+
+Tells B<usort_create()> not to spend time contemplating the best
+sorting strategy, but to return a sorter as quickly as possible.
+
+=item C<USORT_BIGPAGES>
+
+Expert option: tells B<usort_create()> not to worry about TLB misses
+when choosing a sorting strategy, because the data will be contained
+in a small number of large pages.
+
+=back
+
+=head1 RETURN VALUE
+
+On success, the return value is the number of bytes of scratch space
+that the new I<sorter> will require.  On failure, the return value is
+one of the following error codes, which are negative integers.  These
+codes can be given to L<usort_error_string(3)|usort_error_string> to
+convert them into printable strings.
+
+=head1 ERRORS
+
+=over
+
+=item C<USORT_BADCOUNTBITS>
+
+The promised number of count bits exceeds the limit
+C<USORT_MAXCOUNTBITS>, or it exceeds the length of the initial run of
+1-bits in the mask.
+
+=item C<USORT_BADITEMSIZE>
+
+The given item size is not supported.
+
+=item C<USORT_BADOPTION>
+
+Either the I<options> argument contains an unrecognized option, or the
+number of threads, count bits, index bits, or thumb bits is way out of bounds.
+
+=item C<USORT_BADTHREADS>
+
+The requested number of threads exceeds the limit C<USORT_MAXTHREADS>.
+
+=item C<USORT_BADTHUMBBITS>
+
+The requested number of thumb bits exceeds the limit
+C<USORT_MAXTHUMBBITS>, or it exceeds the length of the initial run of
+1-bits in the mask.
+
+=item C<USORT_CANNOTCOMPRESS>
+
+The C<USORT_COMPRESS> option cannot be honored: either no thumb bits
+were requested, or compression would remove more than 8 bytes per item,
+or compression would destroy the items completely.
+
+=item C<USORT_CANNOTFIT>
+
+The given amount of scratch space is insufficient for the type of
+sorting requested.
+
+=item C<USORT_NONSENSE>
+
+The given number of items is negative, or I<sorter> is C<NULL>.
+
+=item C<USORT_OPTIONCONFLICT>
+
+Conflicting options were given, such as C<USORT_STABLE> and
+C<USORT_UNSTABLE>.
+
+=item C<USORT_OUTOFMEMORY>
+
+Unable to allocate enough memory to hold the sorter itself.
+
+=item C<USORT_STRAYOPTION>
+
+The C<USORT_AMPLETARGET> option was given along with neither
+C<USORT_DISJOINT> nor C<USORT_OVERLAP>.
+
+=item C<USORT_UNIMPLEMENTED>
+
+The given combination of options is not yet available in L<usort|usort>;
+see L</BUGS> below.
+
+=item C<USORT_UNSUPPORTED>
+
+Support for one of the requested options (probably multithreading) was
+deliberately disabled when this version of L<usort|usort> was built.
+
+=item C<USORT_ZEROMASK>
+
+Either I<mask> is null, or no mask bits are set.
+
+=back
+
+=head1 EXAMPLES
+
+The following example illustrates, among other things, how to create the
+sorting mask for an odd-sized structure, which may even have internal gaps.
+We assume I<max_items> and I<n_threads> have been calculated.
+
+  typedef struct { uint16_t a, b, c; uint32_t key; } oddsize_t;
+
+  // Create a mask for sorting on the field 'key'
+  union {
+    uint64_t mask[(sizeof(oddsize_t) + 7) / 8];
+    oddsize_t item;
+  } proto = { .mask = { 0 } };
+  proto.item.key = ~UINT32_C(0);
+
+  // Some relatively common options
+  const uint64_t options =
+    USORT_UNIFORM | USORT_REVERSE | USORT_STRICT | USORT_THREADS(n_threads);
+
+  usort_t* sorter = NULL;
+  int64_t rv = usort_create(max_items, sizeof(oddsize_t), proto.mask,
+                            USORT_NOBOUND, options, &sorter);
+  if (rv < 0) {
+    fprintf(stderr, "usort_create error: %s\n", usort_error_string(rv));
+    abort();
+  }
+  size_t scratch_bytes = rv;
+
+=head1 NOTES
+
+If certain common conditions hold, then B<usort_create()> creates a sorter
+that only requires a modest amount of scratch space, even if the
+I<s_scratch> limit is large.  The conditions are: the number of threads is
+1, the C<USORT_STABLE> option is not requested, and the I<mask> is zero
+except for one contiguous run of set bits within a single word.  In this
+case, the preferred amount of scratch space is half the amount of on-chip
+cache per core.  Depending on how the usort library was compiled,
+B<usort_create()> may be able to figure out this value.  If not, it prefers
+to use 512 KiB (524,288 bytes) of scratch space.
+
+If the I<s_scratch> parameter is zero, then usort will attempt to sort
+entirely in place.  This behavior is probably not what you want unless
+I<n_items> is quite small.
+
+=head1 BUGS
+
+The following features are not yet supported:
+
+=over
+
+=item *
+
+The C<USORT_DISTRIBUTE> option and the
+L<usort_distribute()|usort_distribute> function
+
+=item *
+
+Stable sorting with limited scratch space (stable sorting is
+currently out of place)
+
+=item *
+
+Careful search for good sorting plans (heuristic planning is
+currently used)
+
+=back
+
+=head1 SEE ALSO
+
+L<usort_destroy(3)|usort_destroy>,
+L<usort_error_string(3)|usort_error_string>,
+L<usort_get_scratch_size(3)|usort_get_scratch_size>,
+L<usort_sort(3)|usort_sort>,
+L<usort_sort_expert(3)|usort_sort>,
+L<usort(7)|usort>
+
+=cut

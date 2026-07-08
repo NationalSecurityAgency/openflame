@@ -1,0 +1,95 @@
+=pod
+
+=head1 NAME
+
+mpp4_stragglers - look for nodes whose communication performance is poor
+
+=head1 SYNOPSIS
+
+ mpp4_stragglers [options] -i iterations
+
+=head1 DESCRIPTION
+
+The B<mpp4_stragglers> program is an experimental tool for identifying slow
+nodes or regions in a high-speed communication network.  At each iteration,
+it chooses a random communication pattern, a random message size, and
+possibly a random subset of PEs to be active, and measures the performance
+of each active PE.  It then aggregates the performance data and tries to
+identify PEs that are unusually slow.
+
+The tricky part of such an analysis is to understand natural variation and
+what constitutes a significant outlier.  Currently B<mpp4_stragglers> uses
+a Tukey-style criterion in which a high outlier (in communication time, for
+instance) is a value that exceeds the upper quartile by some constant I<k>
+times the interquartile range.  For each of several values of I<k>, it
+first determines which PEs are outliers in each iteration.  For that value
+of I<k>, it then identifies PEs that are outliers for an unusually large
+number of iterations -- that is, those whose outlier count is an outlier.
+(This latter test also uses a Tukey criterion, but with a fixed constant.)
+
+This type of analysis requires that both the number of PEs and the
+number of iterations be significantly greater than 4.
+
+Because it uses point-to-point puts, B<mpp4_stragglers> requires that
+mpp_utilV4 be built on SHMEM, not MPI.
+
+=head1 OPTIONS
+
+The number of iterations is a required option (unless B<-h> is given).  Its
+value can be abbreviated using a suffix, although the suffixes G and above
+are unrealistic here:
+
+  {k, m, g, t, p} for 1024^{1,2,3,4,5}
+  {K, M, G, T, P} for 1000^{1,2,3,4,5}
+
+=over
+
+=item B<-h>
+
+Print a usage message and exit.
+
+=item B<-k> I<thresh>
+
+Use I<thresh> as one of the I<k> values for determining outliers.  This
+option can appear multiple times.  If no B<-k> option is given, then the
+set of I<k> values used is { 5, 12, 30 }.
+
+=item B<-l> I<limit>
+
+Report at most I<limit> PEs per I<k> value.  The default I<limit> is 20.
+
+=item B<-m> I<lower>
+
+=item B<-M> I<upper>
+
+Set the I<lower> or I<upper> limit (a floating-point number) on the
+log base 2 of the number of 8-byte words per message.  The defaults are
+S<< I<lower> = 0 >> and S<< I<upper> = 18 >>, so the message sizes can
+vary from 8 bytes to 2 MiB.
+
+=item B<-p> I<prob>
+
+In each iteration, make each PE active independently with probability
+I<prob>.  By default all PEs are active (I<prob> is 1.0).
+
+=item B<-s> I<seed>
+
+Generate pseudorandom communication patterns and other values using the
+given I<seed>, which is interpreted as a hexadecimal number (a prefix C<0x>
+is optional).
+
+=back
+
+=head1 NOTES
+
+Symmetric memory usage per PE is twice the maximum message size plus 24
+bytes * iters * PEs.  The latter portion is used to gather performance
+data.
+
+You likely want to run just 1 or 2 PEs per node and to use a large
+symmetric heap size so you can run more iterations.  However, if you run
+many iterations on a busy machine then you may well see events due to
+application interference.  Multiple independent short to medium runs which
+report the same outlier nodes is probably the thing to look for.
+
+=cut

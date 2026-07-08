@@ -1,0 +1,87 @@
+=pod
+
+=head1 NAME
+
+convey_features - discover the optional features provided by a conveyor
+
+=head1 SYNOPSIS
+
+  #include <convey.h>
+
+  uint64_t convey_features(convey_t* c);
+
+=head1 DESCRIPTION
+
+Calling B<convey_features()> on a conveyor I<c> yields a bitmask that
+indicates which optional features the conveyor supports.  Such features
+cannot weaken the promises made by the conveyor as part of the contract,
+but they can strengthen them.
+
+=head1 RETURN VALUE
+
+The return value is a bitwise OR of some set of values of the 
+C<enum convey_feature> type, namely:
+
+=over
+
+=item B<convey_ELASTIC>
+
+The conveyor supports variable-sized items; it provides C<convey_epush()>
+and C<convey_epull()>.
+
+=item B<convey_STEADY>
+
+The conveyor will eventually deliver all pushed items, provided only
+that all participating processes continue to perform advance and pull
+operations.  Without this feature, pushed items will not necessarily
+be sent until the originating process declares that it is done with
+pushes, by calling C<convey_advance()> with a I<done> argument of
+C<true>.
+
+=item B<convey_THRIFY>
+
+The conveyor supports buffer compression for remote transfers
+(that is, non-local hops).
+
+=item B<convey_ORDERED>
+
+The conveyor guarantees that items sent from one process A to to another
+process B will be pulled in the same order that they were pushed.
+
+=item B<convey_BULKSYNC>
+
+The conveyor is synchronous, which makes the C<convey_advance()> operation
+collective in general.  Strictly speaking, it is the absence of this
+feature that makes the conveyor more capable, by making C<convey_advance()>
+always local and nonblocking.
+
+=item B<convey_NONBLOCK>
+
+The conveyor uses asynchronous nonblocking puts internally.
+
+=back
+
+If the conveyor I<c> is C<NULL>, then the return value is 0.
+
+=head1 ERRORS
+
+None.
+
+=head1 SEE ALSO
+
+L<convey_advance(3)|convey_advance>,
+L<convey_epull(3)|convey_pull>,
+L<convey_epush(3)|convey_push>,
+L<convey_parameter(3)|convey_parameter>,
+L<convey_statistic(3)|convey_statistic>,
+L<conveyors(7)|conveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

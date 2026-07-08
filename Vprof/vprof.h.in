@@ -1,0 +1,586 @@
+#pragma once
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
+
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+// clang-format off
+#define VPROF_VERSION "@PROJECT_VERSION@"
+#define VPROF_MAJOR_VERSION @PROJECT_VERSION_MAJOR@
+#define VPROF_MINOR_VERSION @PROJECT_VERSION_MINOR@
+#define VPROF_PATCH_VERSION @PROJECT_VERSION_PATCH@
+// clang-format on
+
+#define VPROF_MAKE_VAL(X) #X
+#define VPROF_MAKE_STR(X) VPROF_MAKE_VAL(X)
+
+/// Module value for vprof itself
+#define VPROF_MODULE_ID 0xff
+
+// These values cannot be changed without vprof_t changes and code changes
+#define VPROF_NUM_MODULES 256  //!< Number of possible modules
+#define VPROF_NUM_OPCODES 256  //!< Number of opcodes available per module
+#if (__STDC_VERSION__ >= 201100L)
+_Static_assert(VPROF_NUM_MODULES == 256, "Implementation expects 256 modules");
+_Static_assert(VPROF_NUM_OPCODES == 256, "Implementation expects 256 opcodes");
+#endif
+
+/// 256 possible modules each with 256 opcodes
+#define VPROF_NUM_MODULES_AND_OPCODES (VPROF_NUM_MODULES) * (VPROF_NUM_OPCODES)
+
+/// Value indicating no other process is involved in an operation
+#define VPROF_NO_OTHER_PE (-1)
+
+/// Name of file containing opcode map in output directory
+#define VPROF_OPCODE_MAP_FILENAME "opcode_map.txt"
+
+/// Name of file containing module map in output directory
+#define VPROF_MODULE_MAP_FILENAME "module_map.txt"
+
+/// Name of info file in output directory
+#define VPROF_INFO_FILENAME "info.txt"
+
+/// Number of sync samples at start and end to aid in aligning multiprocess traces in the
+/// visualizer
+#define VPROF_CONTROL_COUNT 25
+
+/// Minimum number of samples to save before flushing to disk
+#define VPROF_MIN_BUFFER_CAPACITY 512uL
+
+/**
+ * @brief Profiled opcodes for the vprof module.
+ */
+typedef enum {
+  // NOTE: Only add to the end, do not reorder (vpvis depends on the value of these
+  // entries)
+  VPROF_INIT,
+  VPROF_WRITE,
+  VPROF_FIN,
+  VPROF_SYNC_START,
+  VPROF_SYNC_END,
+  VPROF_SUMMARIZE,
+  VPROF_MP_SUMMARIZE,
+  VPROF_MODULE_OPCODE_COUNT,
+} vprof_opcode_e;
+
+#if (__STDC_VERSION__ >= 201100L)
+_Static_assert(VPROF_MODULE_OPCODE_COUNT <= VPROF_NUM_OPCODES,
+               "Too many opcodes in a single module");
+#endif
+
+/**
+ * @brief Status codes for vprof functions.
+ */
+typedef enum vprof_status {
+  VPROF_UNINITIALIZED = -7,
+  VPROF_MODULE_NAME_CONFLICT = -6,
+  VPROF_SAVE_ERROR = -5,
+  VPROF_FILE_ERROR = -4,
+  VPROF_INVALID_ARGUMENT = -3,
+  VPROF_OUT_OF_MEMORY = -2,
+  VPROF_ERROR = -1,
+  VPROF_SUCCESS = 0,
+} vprof_status;
+
+/**
+ * @brief Data structure defining vprof sample for a profiled operation.
+ */
+typedef struct vprof_t {
+  int64_t start;
+  int64_t stop;
+  uint64_t data;
+  uint8_t opcode;
+  uint8_t module_id;
+  uint16_t thread_id;
+  int32_t other_pe;
+} vprof_t;
+
+/**
+ * @brief Function to set up profiling with vprof library. Should be called once on each
+ * process.
+ *
+ * @note Must be complete on process id 0 before writing profile data to files on other
+ * processes can begin. This should be called by a thread where it is legal to call the \p
+ * thread_id() function.
+ *
+ * @note The thread id will be stored in a uint16_t.
+ *
+ * @param [in] argc          Argument count from command line
+ * @param [in] argv          Command line arguments
+ * @param [in] detail_level  Initial detail level (-1 means no profiling) VPROF_DETAIL
+ * overrides this value
+ * @param [in] proc_id       ID of process (0-up counter of processes participating in
+ * application), 0 must be included
+ * @param [in] thread_id     Function pointer to thread_id function (e.g.,
+ * loom_global_id for LOOM, omp_get_thread_num for OpenMP, NULL for every thread to be
+ * treated as thread id 0)
+ * @param [in] dirname       Directory name to hold profiling output (or NULL for
+ * default name with timestamp)
+ *
+ * @return vprof_status  Return VPROF_SUCCESS on success or an error code on failure.
+ */
+vprof_status vprof_init(int argc, const char **argv, int detail_level, int64_t proc_id,
+                        int (*thread_id)(void), const char *dirname);
+
+/**
+ * @brief Create a new sample with start time set.
+ *
+ * @note The vprof detail level (set for the process) is checked at the start point. If
+ * the detail for the sample is less than or equal to the process detail level, the sample
+ * will be recorded.
+ *
+ * @param [in] detail  Detail level at which this sample should be recorded
+ *
+ * @return vprof_t  A vprof_t data structure initialized with starting time and thread id.
+ */
+vprof_t vprof_new(int detail);
+
+/**
+ * @brief Given a pointer to a sample data structure, set the start time for the sample
+ * and the thread id.
+ *
+ * @param [out] sample  Pointer to a sample for which to set the start time
+ * @param [in] detail   Detail level at which this sample should be recorded
+ */
+void vprof_start(vprof_t *sample, int detail);
+
+/**
+ * @brief Stop the timer for the operation being profiled.
+ *
+ * @param [in,out] sample  Pointer to a vprof_t sample
+ * @param [in] module_id   Module id for the sample
+ * @param [in] opcode      Opcode for the sample (recommended to be an enum value)
+ * @param [in] data        Data field to be associated with operation
+ */
+#define vprof_stop(sample, module_id, opcode, data)                                      \
+  vprof_stop_named(sample, module_id, opcode, VPROF_MAKE_STR(opcode), VPROF_NO_OTHER_PE, \
+                   data)
+
+/**
+ * @brief Stop the timer for the operation being profiled and record the other PE involved
+ * in the operation.
+ *
+ * @param [in,out] sample  Pointer to a vprof_t sample
+ * @param [in] module_id   Module id for the sample
+ * @param [in] opcode      Opcode for the sample (recommended to be an enum value)
+ * @param [in] other_pe    Other PE involved in the operation
+ * @param [in] data        Data field to be associated with operation
+ */
+#define vprof_mp_stop(sample, module_id, opcode, other_pe, data) \
+  vprof_stop_named(sample, module_id, opcode, VPROF_MAKE_STR(opcode), other_pe, data)
+
+/**
+ * @brief Register name for a module (only saved if done on process 0, proc_id 0 when
+ * calling vprof_init()).
+ *
+ * @param [in] module  Module to register (recommended to be an enum value)
+ */
+#define vprof_register_module(module) \
+  vprof_register_module_name(module, VPROF_MAKE_STR(module));
+
+/**
+ * @brief Register a module name.
+ *
+ * @note This is not required, but can be used to provide a name for a module.
+ *
+ * @param [in] module  Module id to assign a name to
+ * @param [in] name    A string to associate with the module
+ *
+ * @return vprof_status Return VPROF_SUCCESS if name is successfully registered.
+ */
+vprof_status vprof_register_module_name(uint8_t module, const char *name);
+
+/**
+ * @brief Register name for an opcode.
+ *
+ * @param [in] module_id  Module of the opcode to register
+ * @param [in] opcode     Opcode of the module to register (recommended to be an enum
+ * value)
+ */
+#define vprof_register_opcode(module_id, opcode) \
+  vprof_register_opcode_name(module_id, opcode, VPROF_MAKE_STR(opcode));
+
+/**
+ * @brief Register an opcode name.
+ *
+ * @note This is not required, but could be used in a multi-pe application where some
+ * opcodes will not be seen.
+ *
+ * @param [in] module  Module the opcode is associated with
+ * @param [in] opcode  The opcode value
+ * @param [in] name    A string to associate with the opcode
+ *
+ * @return vprof_status Return VPROF_SUCCESS if name is successfully registered.
+ */
+vprof_status vprof_register_opcode_name(uint8_t module, uint8_t opcode, const char *name);
+
+/**
+ * @brief Flush the samples in memory to a file.
+ */
+void vprof_flush(void);
+
+/**
+ * @brief Summarize profile data across all collected samples.
+ *
+ * @note Must be called before vprof_finalize(), and vprof_finalize() will cause extra
+ * samples to be recorded for the vprof module.
+ *
+ * @param [in] fp  File pointer to which to write the summary
+ */
+void vprof_summarize(FILE *fp);
+
+/**
+ * @brief Get a string providing details of a status code.
+ *
+ * @param [in] status  The status code
+ *
+ * @return const char*  Returns a string with details of the status code.
+ */
+const char *vprof_strerror(vprof_status status);
+
+/**
+ * @brief Finalize vprof and free memory resources.
+ */
+void vprof_finalize(void);
+
+//***************************************************************************************
+// Functions for multi-process applications and libraries
+
+/**
+ * @brief Helper function to create a directory name for vprof output data in
+ * multi-process applications. Produces \<basename\>.\<timestamp\> as the output directory
+ * where all processes agree on the directory name.
+ *
+ * @param [out] dirname    Pointer allocated to hold up to \p size bytes (including the
+ * termination null byte ('\0'))
+ * @param [in] size        Write at most size bytes (including the terminating null
+ * byte ('\0')) to dirname
+ * @param [in] basename    Basename of the directory name
+ * @param [in] reduce_sum  Function pointer to a collective reduction function that sums
+ * inputs across processes (e.g., mpp_accum_long)
+ * @param [in] num_procs   Total number of processes calling the function
+ *
+ * @return vprof_status  Returns VPROF_SUCCESS if dirname was successfully populated.
+ */
+vprof_status vprof_mp_timestamp_dirname(char *dirname, size_t size, const char *basename,
+                                        int64_t (*reduce_sum)(int64_t), int num_procs);
+
+/**
+ * @brief Write a series of sync samples indicating the start of a run.
+ */
+void vprof_mp_sync_start(void (*barrier)(void));
+
+/**
+ * @brief Write a series of sync samples indicating the end of a run.
+ */
+void vprof_mp_sync_end(void (*barrier)(void));
+
+/**
+ * @brief Get the vprof proc id set in vprof_init().
+ *
+ * @return int64_t  Returns the vprof process id.
+ */
+int64_t vprof_get_proc_id(void);
+
+/**
+ * @brief Summarize profile data across all collected samples.
+ *
+ * @note Must be called before vprof_finalize(), and vprof_finalize() will cause extra
+ * samples to be recorded for the vprof module.
+ *
+ * @param [in] fp   File pointer to which to write the summary
+ * @param [in] who  Indicates which proc id will print the summary (only summarizes
+ * the profile data of the local process)
+ */
+void vprof_summarize_proc(FILE *fp, int64_t who);
+
+/**
+ * @brief Summarize profiling data across all collected samples on multiple processes.
+ *
+ *  @note Must be called before vprof_finalize(), and vprof_finalize() will cause extra
+ * samples to be recorded for the vprof module.
+ *
+ * @param [in] fp          File pointer to which to write the summary
+ * @param [in] barrier     Function pointer to barrier function without arguments (e.g.,
+ * shmem_barrier_all)
+ * @param [in] reduce_sum  Function pointer to a collective reduction function that sums
+ * inputs across processes (e.g., mpp_accum_long)
+ */
+void vprof_mp_summarize(FILE *fp, void (*barrier)(void), int64_t (*reduce_sum)(int64_t));
+
+//***************************************************************************************
+// Expert functions not expected to be needed for most applications
+
+/**
+ * @brief Create a new sample with start time set and thread id. The thread id is set to
+ * the value provided instead of the thread id of the current thread.
+ *
+ * @note The vprof detail level (set for the process) is checked at the start point. If
+ * the detail for the sample is less than or equal to the process detail level, the sample
+ * will be recorded.
+ *
+ * @note This is intended to be used in a setting where the thread id function cannot
+ * be called. For example, if the profile start is controlled by a separate thread.
+ * This is not a common use case. More commonly a profile stop may be controlled by a
+ * separate thread when a callback function is run on a separate thread. This is why
+ * the thread id is set in the start function.
+ *
+ * @param [in] detail     Detail level at which this sample should be recorded
+ * @param [in] thread_id  Thread id of thread associated with this sample
+ *
+ * @return vprof_t  A vprof_t data structure initialized with starting time and thread id.
+ */
+vprof_t vprof_new_for_thread(int detail, uint16_t thread_id);
+
+/**
+ * @brief Given a pointer to a sample data structure, sets the start time and thread id to
+ * the thread id provided for the sample.
+ *
+ * @note This is intended to be used in a setting where the thread id function cannot
+ * be called. For example, if the profile start is controlled by a separate thread.
+ * This is not a common use case. More commonly a profile stop may be controlled by a
+ * separate thread when a callback function is run on a separate thread. This is why
+ * the thread id is set in the start function.
+ *
+ * @param [out] sample    Pointer to a sample for which to set the start time
+ * @param [in] detail     Detail level at which this sample should be recorded
+ * @param [in] thread_id  Thread id of thread associated with this sample
+ */
+void vprof_start_for_thread(vprof_t *sample, int detail, uint16_t thread_id);
+
+/**
+ * @brief Function to stop a sample and to associate a name with the operation.
+ *
+ * @param [in,out] sample  Pointer to the sample to stop
+ * @param [in] module      Module the opcode is associated with
+ * @param [in] opcode      The opcode for this sample
+ * @param [in] name        A string to be associated with this opcode
+ * @param [in] other_pe    The 0-up index of the other process involved (if not
+ * applicable, set to -1)
+ * @param [in] data        Data value associated with this sample (e.g., amount of
+ * represented by the sample in some appropriate unit)
+ */
+void vprof_stop_named(vprof_t *sample, uint8_t module, uint8_t opcode, const char *name,
+                      int32_t other_pe, uint64_t data);
+
+/**
+ * @brief Check if vprof has been initialized.
+ *
+ * @return true   vprof has been initialized
+ * @return false  vprof has not been initialized
+ */
+bool vprof_is_initialized(void);
+
+/**
+ * @brief Check if profiling is complete for the process.
+ *
+ * @return true   profiling is completed for the process
+ * @return false  profiling is still active for the process
+ */
+bool vprof_is_profiling_complete(void);
+
+/**
+ * @brief Purge all samples in memory without writing to a file (all prior unwritten
+ * samples will be lost). Summary data will be maintained and will likely be inconsistent
+ * with the data written to disk.
+ */
+void vprof_purge(void);
+
+/**
+ * @brief Get the current internal detail level of vprof.
+ *
+ * @return int  The current detail level.
+ */
+int vprof_get_detail(void);
+
+/**
+ * @brief Set the internal detail level of vprof.
+ *
+ * @note This should be used carefully, and probably not called by a library.
+ *
+ * @param [in] detail  The new detail level to set
+ */
+void vprof_set_detail(int detail);
+
+/**
+ * @brief Enable profiling for the provided module.
+ *
+ * @param [in] module_id  ID of the module to enable
+ */
+void vprof_enable_module(uint8_t module_id);
+
+/**
+ * @brief Disable profiling for the provided module.
+ *
+ * @param [in] module_id  ID of the module to disable
+ */
+void vprof_disable_module(uint8_t module_id);
+
+/**
+ * @brief Enable saving profiling data to files.
+ */
+void vprof_enable_data(void);
+
+/**
+ * @brief Disable saving profiling data to files.
+ */
+void vprof_disable_data(void);
+
+/**
+ * @brief Check if saving profiling data is enabled.
+ *
+ * @return true   If saving is enabled.
+ * @return false  If saving is disabled.
+ */
+bool vprof_is_data_enabled(void);
+
+/**
+ * @brief Enable the gathering of vprof summary data. This increases the overhead of a
+ * vprof_stop().
+ */
+void vprof_enable_summary(void);
+
+/**
+ * @brief Disable the gathering of vprof summary_data.
+ */
+void vprof_disable_summary(void);
+
+/**
+ * @brief Check if vprof summary is enabled.
+ *
+ * @return true   vprof summary is enabled
+ * @return false  vprof summary is not enabled
+ */
+bool vprof_is_summary_enabled(void);
+
+/**
+ * @brief Get vprof version string.
+ *
+ * @return const char*  String with vprof version.
+ */
+const char *vprof_version(void);
+
+/**
+ * @brief Get the vprof major version.
+ *
+ * @return int  vprof major version.
+ */
+int vprof_major_version(void);
+
+/**
+ * @brief Get the vprof minor version.
+ *
+ * @return int  vprof minor version.
+ */
+int vprof_minor_version(void);
+
+/**
+ * @brief Get the vprof patch version.
+ *
+ * @return int  vprof patch version.
+ */
+int vprof_patch_version(void);
+
+/**
+ * @brief Get a copy of the string with current directory name being used as the
+ * destination for profiling data.
+ *
+ * @note The returned string should be freed using free().
+ *
+ * @return const char*  Returns a copy of a string with the directory path.
+ */
+char *vprof_get_dirname(void);
+
+/**
+ * @brief Get a pointer to the observed opcode names
+ *
+ * @return const char** Returns a pointer the beginning of a static array of char* that is
+ * VPROF_NUM_MODULES long. NULL entries are opcodes that have not been
+ * observed by any thread in the process.
+ */
+const char **vprof_get_module_names(void);
+
+/**
+ * @brief Get a pointer to the observed opcode names
+ *
+ * @return const char** Returns a pointer the beginning of a static array of char* that is
+ * VPROF_NUM_MODULES_AND_OPCODES long. NULL entries are opcodes that have not been
+ * observed by any thread in the process. This pointer is a naturally a pointer to a 2-d
+ * array like this: const char *op_names[VPROF_NUM_MODULES][VPROF_NUM_OPCODES];
+ */
+const char **vprof_get_opcode_names(void);
+
+/**
+ * @brief Get a pointer to the internal summary times gathered by vprof.
+ *
+ * @return uint64_t*  Pointer to the beginning of a static 2-d array of accumulated times.
+ * The array vprof_times[VPROF_NUM_MODULES][VPROF_NUM_OPCODES] accumulates time for each
+ * unique module id, opcode pair. Times are in seconds/VPROF_TICK_RATE (i.e.,
+ * nanoseconds).
+ */
+uint64_t *vprof_get_summary_times(void);
+
+/**
+ * @brief Get a pointer to the internal summary sample counts gathered by vprof.
+ *
+ * @return uint64_t*  Pointer to the beginning of a static 2-d array of accumulated sample
+ * counts. The array vprof_counts[VPROF_NUM_MODULES][VPROF_NUM_OPCODES] accumulates the
+ * number of samples encountered for each unique module id, opcode pair.
+ */
+uint64_t *vprof_get_summary_counts(void);
+
+/**
+ * @brief Get a pointer to the internal summary sample data gathered by vprof.
+ *
+ * @return uint64_t*  Pointer to the beginning of a static 2-d array of accumulated data.
+ * The array vprof_data[VPROF_NUM_MODULES][VPROF_NUM_OPCODES] accumulates data for each
+ * unique module id, opcode pair.
+ */
+uint64_t *vprof_get_summary_data(void);
+
+/**
+ * @brief Get the current sample buffer capacity in items.
+ *
+ * @return size_t  Number of samples that can be saved to memory before flushing to disk.
+ */
+size_t vprof_get_buffer_capacity(void);
+
+/**
+ * @brief Set the size of the buffer.
+ *
+ * @note This is not thread safe. Only one thread should call this function. The value of
+ * \p capacity should be at least VPROF_MIN_BUFFER_CAPACITY.
+ *
+ * @param [in] capacity  The capacity (in items) of the in-memory sample buffer
+ *
+ * @return vprof_status  Returns status of setting buffer.
+ */
+vprof_status vprof_set_buffer_capacity(size_t capacity);
+
+/**
+ * @brief Set the maximum number of bytes that a process can write to disk.
+ *
+ * @param [in] max_bytes  The maximum number of bytes.
+ */
+void vprof_set_disk_limit(size_t max_bytes);
+
+/**
+ * @brief Get the number of samples commited to being saved to disk at the current
+ * point.
+ *
+ * @return size_t  Returns the number of saved that have been saved.
+ */
+size_t vprof_get_sample_saved_count(void);
+
+#ifdef __cplusplus
+}
+#endif

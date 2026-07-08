@@ -1,0 +1,10 @@
+prefix=@CMAKE_INSTALL_PREFIX@
+libdir=@CMAKE_INSTALL_PREFIX@/@LOOM_LIBDIR@
+includedir=@CMAKE_INSTALL_PREFIX@/include
+
+Name: loom
+Description: A multi-threading library
+Version: @PROJECT_VERSION@
+Requires: @LOOM_PC_DEPS@
+Libs: -L${libdir} -lloom @LOOM_PC_LIBS@
+Cflags: -I${includedir} @LOOM_PC_CFLAGS@

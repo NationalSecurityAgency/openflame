@@ -1,0 +1,311 @@
+=pod
+
+=head1 NAME
+
+mpp_job_init, mpp_job_next, mpp_job_post_eureka, mpp_job_next_expert,
+mpp_job_next_chunk, mpp_job_fin, mpp_job_test_eureka, mpp_job_get_cp_value,
+mpp_job_history_set - distribute units of work
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ static mpp_job_t job;  // symmetric addresses required!
+
+ int mpp_job_init (mpp_job_t *job, ulong start, ulong increment, ulong stop,
+                   mpp_job_schedule sch, mpp_job_checkpoint check);
+ ulong mpp_job_next (mpp_job_t *job, bool thread_safe);
+ void  mpp_job_post_eureka (mpp_job_t *job, bool exit_now);
+
+=head2 Advanced Features
+
+ typedef struct {
+   ulong start;
+   ulong stop;
+   ulong increment;
+ } mpp_job_chunk_t;
+
+ ulong mpp_job_next_expert(mpp_job_t *job, bool thread_safe,
+                           ulong min_chunk_request, ulong max_chunk_request);
+ mpp_job_chunk_t mpp_job_next_chunk (mpp_job_t *job, bool thread_safe,
+                           ulong min_chunk_request, ulong max_chunk_request);
+ int   mpp_job_fin        (mpp_job_t *job);
+ bool  mpp_job_test_eureka(mpp_job_t *Job);
+ ulong mpp_job_get_cp_value(mpp_job_t *job);
+ void  mpp_job_history_set(mpp_job_t *job, ulong work_count, double work_secs);
+
+=head1 DESCRIPTION
+
+These routines implement the jobs interface for mpp_utilV4, one of its
+most significant features.  On suitable platforms the jobs interface
+supports dynamic load-balancing of work and automatic
+checkpointing. In addition it has support for eurekas during jobs,
+including early-out of the current job and propagation of return codes
+to the job scheduler (if any).
+
+B<mpp_job_init> is a collective which initializes a job. The job is
+specified by I<start>, I<increment>, and I<stop> parameters. The work to be
+done is then equivalent (up to order) to a parallel for loop:
+
+  for (work = start; work < stop; work += increment)
+
+Only a I<single thread> per PE should call B<mpp_job_init>.
+
+The I<sch> argument specifies how work will be scheduled across PEs.  It
+can be given as B<MPP_JOB_DEFAULT()>, or several other possibilities; see
+L</OPTIONS> below.  The I<check> argument specifies whether or not
+checkpointing should be used; again see L</OPTIONS>.  Checkpointing can
+also be enabled at run time by setting the environment variable
+C<MPP_CHECKPOINT> to specify the path of the checkpoint file.
+
+B<mpp_job_next> returns the next unit of work for the specified I<job>,
+or else B<MPP_JOB_NONE> when no work remains. If multiple threads per PE
+are calling B<mpp_job_next> then:
+
+=over
+
+=item 1.
+
+Be sure to pass I<thread_safe>=true as the second argument.
+
+=item 2.
+
+Make sure B<mpp_util_init> was properly called for thread-safety.
+
+=back
+
+B<mpp_job_post_eureka> can be called by any PE to provide an early-out
+mechanism for the I<job>.
+If I<exit_now> is true, then the calling PE will call B<mpp_exit> with
+status 99 (by convention). This will terminate the job immediately.
+If I<exit_now> is false, then all PEs will return B<MPP_JOB_NONE> once
+the eureka has propagated (see L</NOTES> for details). A subsequent
+call to B<mpp_util_end> will exit with status 99 on any PE which has
+called B<mpp_job_post_eureka>. Note that this global condition refers
+only to the job associated with the most recent call to B<mpp_job_init>.
+
+=head2 Advanced Features
+
+B<mpp_job_next_expert> is identical to B<mpp_job_next> except that it
+allows a user to bound the internal chunk size returned when doing
+dynamic load-balancing. If I<min_chunk_request> is non-zero then it is
+used as a lower bound on the internal chunk size for the PE on that
+call. Similarly I<max_chunk_request>, if non-zero, is an upper bound
+on the internal chunk size.  Since the internal chunk size is not
+explicitly revealed to the application by this call, it mainly serves
+as a mechanism to give finer control over the size of chunks
+distributed over PEs and hence the overhead of load-balancing.
+
+B<mpp_job_next_chunk> is identical to B<mpp_job_next_expert> except
+that a single call returns an entire local chunk of work in a
+B<mpp_job_chunk_t> structure.  So after each call to this function, if
+I<ck> is the structure returned, work to be performed is given by
+this for loop:
+
+  for (my_job = ck.start; my_job < ck.stop; my_job += ck.increment)
+
+Note that I<ck.stop> marks the end of the work, but is not included
+in the chunk.  Morever, when no work remains then the structure
+returned has I<ck.start> == I<ck.stop>.
+This call can be useful in some specific cases, e.g., when a single
+primary thread retrives work for multiple worker threads.
+
+B<mpp_job_fin> is an (optional) collective routine which can be called by
+all PEs when a job is complete.  Currently its sole purpose is to
+record the final disposition of a job in a checkpoint file --
+e.g. restart on some value, job complete, or eureka encountered.  If
+checkpointing is disabled then it currently has no effect beyond the
+C<mpp_barrier> implied by the collective.
+
+B<mpp_job_test_eureka> returns true (a short, indefinite
+amount of time) after any PE has posted a eureka. This advanced
+routine is only needed if one wishes to do an early-out on other PEs,
+without waiting for one of the job_next routines to return
+B<MPP_JOB_NONE>, for instance.
+
+B<mpp_job_history_set> allows a user to directly manipulate the circular
+buffer used to record timing data for recent chunks of work in the
+dynamic scheduling modes. In the current implementation the job history
+will be reset to empty, and the next job chunk will be set to:
+
+  (work_count / work_secs) * <load-balacing quantum>
+
+As new job history is gathered, the chunk size can change based on
+actual timing information from the job.
+
+=head1 OPTIONS
+
+=head2 Work Distribution
+
+The following dynamic scheduling options are only available in the true
+parallel case (C<MPP_MIMD>). Today they are only available for OpenSHMEM;
+implementation is deferred for MPI.
+
+=over
+
+=item B<MPP_JOB_BALANCE_CPUSEC(S)>
+
+Attempts to distribute chunks of work to
+PEs in units of S seconds (S is a double). If S <= 0, then the
+library should pick a reasonable value of S for the host platform.
+
+=item B<MPP_JOB_BALANCE_CHUNK(C)>
+
+If C > 0, distributes chunks of work of fixed size (C iterations).
+
+=item B<MPP_JOB_BALANCE_PRO(S,CMIN,CMAX,C0)>
+
+An advanced mode that allows setting any combination of CPU seconds (S),
+minimum chunk size (CMIN), maximum chunk size (CMAX), and starting chunk
+size (C0).  Each individual value is used only if positive.
+
+=back
+
+The following static scheduling options are available for every
+back-end. Note that each PE does the same number of iterations,
+within +/- 1.
+
+=over
+
+=item B<MPP_JOB_CYCLIC()>
+
+The work is statically divided into equal chunks of interleaved work (each
+PE stepping by C<PROCS>).
+
+=item B<MPP_JOB_BLOCKED()>
+
+The work is statically divided into contiguous chunks of work (each PE
+stepping by 1).
+
+=item B<MPP_JOB_BALANCE_CPUSEC(S)>
+
+Available as a special case for null/uniprocessor or C<PROCS>=1.  This
+option allows for checkpointing to take place for a long-running serial
+job.
+
+=back
+
+If B<MPP_JOB_DEFAULT()> is specified, these scheduling options
+will be used:
+
+  MIMD case:             MPP_JOB_BALANCE_CPUSEC(0.)
+  !MIMD case, PROCS==1:  MPP_JOB_BALANCE_CPUSEC(0.)
+  !MIMD case, PROCS >1:  MPP_JOB_BLOCKED()
+
+B<MPP_JOB_MARATHON> should be used when a job is run within the
+Marathon app of the ELI scheduler.  This mode does an outer level of
+static blocking based on these ELI/Marathon environment variables:
+
+  MARATHON_UNIT_COUNT  >= 1
+  MARATHON_UNIT_ID     >= 0 and < MARATHON_UNIT_COUNT
+
+Once the selected subset of work has been computed based on
+the Marathon variable, the B<MPP_JOB_DEFAULT()> strategy for the
+platform will be used.
+
+=head2 Checkpointing
+
+These options are available to control checkpointing:
+
+=over
+
+=item B<MPP_JOB_CP_DISABLE()>
+
+No checkpointing is used.
+
+=item B<MPP_JOB_CP_ENABLE(PATH,MINS)>
+
+Only available in the dynamic scheduling modes: the checkpoint file
+specified by PATH will be written every MINS minutes. If MINS <= 0, then a
+default value of 12 minutes is used.
+
+=back
+
+When checkpointing is enabled, if the file specified by PATH is
+found during the call to B<mpp_job_init>, then the I<start> parameter
+will be overridden by the restart value found in the file.
+
+=head1 RETURN VALUES
+
+B<mpp_job_init> returns 0 on success and less than 0 on an error.
+B<mpp_job_next> and B<mpp_job_next_expert> return the next ulong (job)
+for the calling PE or B<MPP_JOB_NONE> when no work remains.
+B<mpp_job_next_chunk> returns a B<mpp_job_chunk_t> which describes the
+next chunk of work to be performed.
+
+=head1 NOTES
+
+1. The B<mpp_job_t> passed to these routines must be symmetric across all
+calling PEs. Since this is a small object this would generally be
+accomplished by using a static declaration, though C<mpp_alloc> could also
+be used.
+
+2. B<mpp_job_init>, like all mpp_utilV4 collectives, is not
+thread-safe. It is the user's responsibility to ensure that only a
+single thread per PE calls B<mpp_job_init>, and that it is called
+before any other thread makes subsequent calls into the jobs
+interface.
+
+3. B<mpp_job_next> and B<mpp_job_post_eureka> are thread-safe as long
+as the library was called at runtime in thread-safe mode; in addition
+the user must pass the thread-safe flag to B<mpp_job_next>.
+
+4. B<mpp_job_next> is actually a macro which, if
+I<thread_safe>==false, does a simple += operation to update local work
+if additional work is already available on the local PE.  If
+I<thread_safe>==true or no local work remains, then it makes a call to
+B<mpp_job_next_fcn> which can perform thread-safe updates and
+also retrieve new global work. So B<mpp_job_next> is a cheaper
+operation if thread-safety is not required.
+
+5. B<mpp_job_get_cp_value> is a user-accessible call to provide the
+value of the smallest job not yet completed. Most applications, even
+if checkpointing, will not need to call this directly.
+
+6. B<mpp_job_history_set> is quite specialized and likely redundant
+given the availability of the new B<mpp_job_next_expert> and
+B<mpp_job_next_chunk> calls. It may be removed in a future release.
+
+7. It is the programmer's responsibility to make sure that every thread
+that calls B<mpp_job_post_eureka> is allowed to perform SHMEM
+communication.
+
+=head1 EXAMPLES
+
+A thread-safe example, with non-exiting eureka.
+
+ static mpp_job_t mpp_job;
+ ulong job;
+
+ if (mpp_job_init(&mpp_job, 0, 1, 1L<<40,
+                   MPP_JOB_DEFAULT(), MPP_JOB_CP_DISABLE())) {
+   mprint(0, 0, "mpp_job_init failed\n");
+   return -1;
+ }
+ while ((job = mpp_job_next(&mpp_job, true)) != MPP_JOB_NONE) {
+   // work on job
+   if (my_test) {
+     mprint(MY_PROC, 0, "interesting result...\n");
+     mpp_job_post_eureka(&mpp_job, false);
+     // post-process
+     // ...
+     break;  // terminate loop now, else mpp_job_next() may return a few more iterations
+   }
+ }
+
+See L<mpp4_comm_stack(3)|mpp4_comm_stack> for a complex example which
+distributes work among clusters of cooperating PEs.
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_comm(3)|mpp4_comm>,
+L<mpp4_comm_stack(3)|mpp4_comm_stack>,
+L<mpp4_init(3)|mpp4_init>,
+L<mpp4_alloc(3)|mpp4_alloc>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

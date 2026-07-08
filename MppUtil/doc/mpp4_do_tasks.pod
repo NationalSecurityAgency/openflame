@@ -1,0 +1,47 @@
+=pod
+
+=head1 NAME
+
+mpp4_do_tasks - use a parallel job to execute many single-process tasks
+
+=head1 SYNOPSIS
+
+ mpp4_do_tasks [options] -f taskfile
+
+=head1 DESCRIPTION
+
+The B<mpp4_do_tasks> program executes a set of independent commands in
+parallel.  It reads a file consisting of commands to execute, one command
+per line, and farms them out to its PEs.  Each PE can spawn one or more
+jobs at a time.  The program exits when all the commands have completed.
+
+In each command, the first token is the path to a program to execute, and
+any remaining tokens are its arguments.  No shell is involved, so shell
+metacharacters have no special meaning, but the character '#' introduces a
+comment: B<mpp4_do_tasks> ignores the rest of the line.
+
+Because it uses remote atomics, B<mpp4_do_tasks> requires that mpp_utilV4
+be built on SHMEM, not MPI.
+
+=head1 OPTIONS
+
+=over
+
+=item B<-h>
+
+Print a usage message and exit.
+
+=item B<-n> I<workers>
+
+Allow execution of the given number of commands simultaneously on
+each PE.  The default value is 1.
+
+=item B<-v> I<mode>
+
+Controls how each PE spawns subprocesses.  Mode 0 uses C<fork()>,
+mode 1 uses C<vfork()>, and mode 2 uses C<posix_spawnp()>.  The
+default I<mode> is 2.
+
+=back
+
+=cut

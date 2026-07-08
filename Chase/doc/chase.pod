@@ -1,0 +1,98 @@
+=pod
+
+=head1 NAME
+
+chase_new, chase_free, chase_next, chase_get_array, chase_rank, chase_unrank, chase_bico - 
+a constant-density Gray code
+
+=head1 SYNOPSIS
+
+ #include <chase.h>
+
+ typedef struct chase_t chase_t;
+
+ typedef struct {
+   int rem;  // index of item last removed from subset
+   int add;  // index of item last added to subset
+ } chase_pair_t;
+
+ chase_t *     chase_new(int n, int k, uint64_t opt);
+ void          chase_free(chase_t *ch);
+ chase_pair_t  chase_next(chase_t *ch);
+ const int *   chase_get_array(const chase_t *ch);
+ int64_t       chase_rank(const chase_t *ch);
+ void          chase_unrank(chase_t *ch, int64_t index);
+ int64_t       chase_bico(int64_t n, int64_t k);
+
+=head1 DESCRIPTION
+
+These functions implement a constant density Gray code with parameters
+defined by I<n>, the total number of elements in the set and I<k>, the
+size of the subsets to enumerate.
+
+B<chase_new> initializes the Gray code. The I<opt> parameter is
+currently unused, but may be used to support options in the future. By
+definition, the first subset returned upon initialization is {0, 1, ..., k-1}.
+
+B<chase_free> destroys the B<chase_t> struct returned by B<chase_new>,
+freeing any associated memory.
+
+B<chase_next> performs one step of the Gray code. The call returns a
+B<chase_pair_t> containing a pair of elements: I<rem>, which is the
+item just deleted from the prior subset, and I<add>, the item just added
+to the prior subset. In addition the array of subset elements
+(accessible via B<chase_get_array>) is updated.
+
+B<chase_get_array> returns a pointer to the I<k>-long array of C<int>s
+containing the current subset, which is a component of the B<chase_t>
+struct. The address of this array (hence the pointer returned) does
+not change after B<chase_new> is called.  
+
+B<chase_rank> returns the combinatorial rank (or index) based on the
+current state of the Gray code. By definition this value is in the
+range S<[ 0, C(I<n>,I<k>) )>.
+
+B<chase_unrank> is the inverse operation of B<chase_rank>. Given an
+integer value I<i> in the range S<[ 0, C(I<n>,I<k>) )>, the state of
+the Gray code is updated to correspond to the I<i>-th ordered element.
+
+B<chase_bico> is a helper routine that returns the binomial
+coefficient C(I<n>,I<k>) with parameters I<n> and I<k>, where
+0 <= I<k> <= I<n>. The exact value is returned if and only if it is less
+than 2^63. Otherwise 0 is returned. Note that B<chase_new> only succeeds
+for parameters for which B<chase_bico> returns a positive value.
+
+=head1 RETURN VALUES
+
+B<chase_new> returns a pointer to the initialized B<chase_t>, or returns
+NULL on error.
+
+B<chase_next> returns a B<chase_pair_t> containing the new elements
+added and deleted relative to the prior subset.
+
+B<chase_get_array> returns a pointer to a I<k>-long array of integers
+which is the current subset.
+
+B<chase_rank> and B<chase_bico> return C<int64_t> values as described
+above. The remaining functions are void.
+
+=head1 NOTES
+
+=over
+
+=item 1. You must link with C<-lchase>.
+
+=item 2. A property of this Gray code is that the elements being added
+and deleted in a single step are always either 1- or 2-apart. That is,
+abs(rem-add) = 1 or 2.
+
+=item 3. This Gray code does not return to its starting point.  If more
+than C(I<n>,I<k>) steps are taken, the outputs become invalid.
+
+=back
+
+=for comment
+  consider adding examples,  =head1 EXAMPLES
+
+=for comment
+  any other related libs to reference?  =head1 SEE ALSO

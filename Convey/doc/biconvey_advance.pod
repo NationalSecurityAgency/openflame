@@ -1,0 +1,107 @@
+=pod
+
+=head1 NAME
+
+biconvey_advance - ask a biconveyor to make progress and check for completion
+
+=head1 SYNOPSIS
+
+  #include <biconvey.h>
+
+  int biconvey_advance(biconvey_t* self, bool done);
+
+=head1 DESCRIPTION
+
+Calling B<biconvey_advance()> asks that the biconveyor make progress in
+transmitting data.  If I<done> is C<true>, the caller declares that it will
+no longer push any items (prior to the next call to C<biconvey_reset()>).
+Once a process has called B<biconvey_advance()> with a I<done> argument of
+C<true>, subsequent calls must also set I<done> to true until the
+biconveyor is reset.
+
+The B<biconvey_advance()> operation is legal unless the biconveyor is
+dormant.  In other words, B<biconvey_advance()> is not possible until after
+C<biconvey_begin()> has been called.  To ensure delivery of all data, all
+processes involved with a biconveyor must continue to call
+B<biconvey_advance()>, but there is no requirement to continually call
+C<biconvey_pull()>.
+
+Externally, this function is similar in all respects to the conveyor
+function C<convey_advance()>.  Internally, it does quite a bit more work. In
+particular, it accepts incoming queries, calls the I<answer> function
+passed to C<convey_begin()>, transmits the resulting replies, and if
+necessary reorders incoming replies.
+
+=head2 Synchronization
+
+In some circumstances the B<biconvey_advance()> operation is collective,
+and synchronizes all participating processes.  If the biconveyor is bulk
+synchronous, then the caller must assume that B<biconvey_advance()> is
+synchronizing unless it knows that the local state is 'cleanup' or
+'complete' (see below).  In such states, calls to B<biconvey_advance()> are
+noncollective and nonblocking.
+
+=head1 RETURN VALUE
+
+The return value is C<convey_DONE> (zero) if the local state has become
+'complete', meaning that there are no replies to pull and no more
+communication remains to be done (until after the next C<biconvey_reset()>
+and C<biconvey_begin()>). The return value is C<convey_NEAR> if the local
+state has become 'cleanup', meaning that no more replies will be delivered
+but replies remain to be pulled.  Otherwise the return value is
+C<convey_OK>, or a negative value if an error occurs.  The values
+C<convey_OK> and C<convey_NEAR> are positive.
+
+=head1 ERRORS
+
+One can call C<convey_error_string()> to convert an error code to a string
+for printing.  The error conditions that B<biconvey_advance()> can report
+include:
+
+=over
+
+=item *
+
+The biconveyor is NULL
+
+=item *
+
+The biconveyor is in the wrong state ('dormant')
+
+=item *
+
+The current (mpp_utilV4) communicator is wrong: not the one used
+to construct the biconveyor
+
+=back
+
+=head1 NOTES
+
+The collective nature of B<biconvey_advance()> for synchronous biconveyors
+is mainly of concern when two or more conveyors or biconveyors are in use
+simultaneously.  In this case, to avoid deadlock, the application must take
+care that all processes make the same sequence of calls to
+C<convey_advance()> and B<biconvey_advance()> as long as these calls are
+returning C<convey_OK>.  Note that it is harmless to continue calling
+B<biconvey_advance()> even after B<biconvey_advance()> has returned
+C<convey_DONE>.
+
+=head1 SEE ALSO
+
+L<biconvey_begin(3)|biconvey_begin>,
+L<biconvey_pull(3)|biconvey_pull>,
+L<biconvey_push(3)|biconvey_push>,
+L<biconvey_reset(3)|biconvey_reset>,
+L<convey_advance(3)|convey_advance>,
+L<convey_error_string(3)|convey_error_string>,
+L<biconveyors(7)|biconveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

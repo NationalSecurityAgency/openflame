@@ -1,0 +1,4 @@
+// A particularly trivial file
+#defcase MAXLOOP\  
+=16
+#defcase META=foo

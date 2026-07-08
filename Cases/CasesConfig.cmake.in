@@ -1,0 +1,9 @@
+set(Cases_VERSION @PROJECT_VERSION@)
+
+@PACKAGE_INIT@
+
+set(Cases_EXECUTABLE @CMAKE_INSTALL_PREFIX@/bin/cases.pl CACHE INTERNAL "" FORCE)
+
+list(APPEND CMAKE_MODULE_PATH @CMAKE_INSTALL_PREFIX@/lib/cmake/Cases/modules)
+
+include(configure_file_with_cases)

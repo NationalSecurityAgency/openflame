@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+
+import subprocess
+import os
+
+def execute(command):
+    P = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    P.wait()
+    return (P.returncode, P.stdout.readlines(), P.stderr.readlines())
+
+def check(path):
+    
+    """
+    >>> check('size-0')
+    (0, [b'file size: 0\\n'], [])
+
+    >>> check('size-8')
+    (0, [b'file size: 8\\n'], [])
+
+    >>> check('size-15')
+    (0, [b'file size: 15\\n'], [])
+
+    """
+
+    return execute('./mfile-size ' + path)
+
+if __name__ == "__main__":
+    import doctest
+ 
+    os.remove('size-0') if os.path.exists('size-0') else None
+    os.remove('size-8') if os.path.exists('size-8') else None
+    os.remove('size-15') if os.path.exists('size-15') else None
+ 
+    with open('size-0', 'w') as io:
+        io.close()
+
+    with open('size-8', 'w') as io:
+        io.write('01234567')
+        io.close()
+
+    with open('size-15', 'w') as io:
+        io.write('0123456789abcde')
+        io.close()
+
+    doctest.testmod(raise_on_error=True)
+
+    os.remove('size-0')
+    os.remove('size-8')
+    os.remove('size-15')
+    

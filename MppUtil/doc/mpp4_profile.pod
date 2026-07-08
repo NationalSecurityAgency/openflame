@@ -1,0 +1,195 @@
+=pod
+
+=head1 NAME
+
+mpp_profile_new, mpp_profile_new_detail, mpp_profile_start, mpp_profile_stop,
+mpp_profile_stop_named, mpp_profile_stop_user, mpp_profile_flush,
+mpp_profile_purge - profiling an mpp_utilV4 program
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+ #include <mpp_utilV4_profile.h>
+
+ mpp_profile_t mpp_profile_new (void);
+ mpp_profile_t mpp_profile_new_detail (int detail);
+ void  mpp_profile_start       (mpp_profile_t *sample);
+ void  mpp_profile_stop        (mpp_profile_t *sample, int opcode,
+                                int32_t other_pe, uint64_t data);
+ void  mpp_profile_stop_named  (mpp_profile_t *sample, int opcode, char *name,
+                                int32_t other_pe, uint64_t data);
+ void  mpp_profile_stop_user   (mpp_profile_t *sample, int opcode, int32_t other_pe,
+                                uint64_t data);
+ void  mpp_profile_flush       (void);
+ void  mpp_profile_purge       (void);
+
+=head1 DESCRIPTION
+
+These functions are always defined by MppUtil, but they do nothing unless
+the program is linked with C<-lmpp_utilV4_prof> instead of C<-lmpp_utilV4>.
+If the profiling version of MppUtil was linked, and profiling is enabled at
+run time, then the program will produce profile data in Vprof format, which
+can then be viewed using C<vpvis(1)>.  MppUtil will automatically profile
+its own activities, and the program can call the B<mpp_profile> functions to
+add further profiling data and/or control when output of samples occurs.
+
+The profiling routines are enabled at run time by setting the environment
+variable VPROF_DETAIL to a value of 0 or higher ; see L</NOTES> for more information.
+
+In addition the following variables can be set to reduce the amount of
+profiling data, which is particularly useful with large and/or long-running
+jobs:
+
+=over
+
+=item *
+
+VPROF_PE_LIST="<pe list>"
+
+=item *
+
+VPROF_TIMES="<start>,<duration>"
+
+=back
+
+The I<pe list> is a comma-separated list of PEs (or hyphenated PE
+ranges, with optional strides; see L</EXAMPLES>) for which profiling
+should occur.
+The values for C<VPROF_TIMES> give the relative start time and
+duration, both in seconds, during which PEs should gather profiling
+information.  The I<duration> is optional; if left off, then
+profiling continues until the program terminates.
+
+If profiling is activated at run time then a single directory is created
+which contains:
+
+=over
+
+=item *
+
+a file named C<info.txt> containing information about the run
+
+=item *
+
+a file named C<module_map.txt> with a mapping of module id to module name
+
+=item *
+
+a file named C<opcode_map.txt> with a mapping of opcode values to opcode names
+
+=item *
+
+a file of samples for each PE
+
+=back
+
+The header file <F<mpp_utilV4_profile.h>> defines all supported opcode bytes.  They are
+all of the form C<PROF_OP_XXXXX>.  These definitions together with the C<mpp_profile_t>
+structure declaration (which is just a C<vprof_t>) will allow another
+program to parse the output of a profiling run.
+
+The data structure tracks the start time, stop time, given in nanoseconds by
+C<clock_gettime()>. It also tracks the remote PE for a get, put, or atomic
+operation and is specified by I<other_pe>
+(-1 means not applicable). And for each sample it has a 64-bit I<data> field to track data
+appropriate for the given call, e.g., number of bytes from the local PE.
+
+Further advanced options are available: see C<vprof(3)>.
+
+=head1 NOTES
+
+1. The name of the profiling directory is given by "$prog_name.time()" where we use
+the max value of C<time()> returned by the PEs at startup. Or the user can specify
+their own name with the environment variable C<VPROF_DIR>.
+
+2. The name of the file for each PE is given by "MY_PROC.hostname()".
+
+3. It is not assumed that the clocks are synchronized across PEs.  However,
+we do assume that they do not drift substantially during the
+profiling.  During warmup a number of samples will be gathered within
+a repeated barrier loop. The opcode for these samples is
+B<PROF_OP_INIT>. A similar pattern is repeated in finalization and
+these samples have an opcode of B<PROF_OP_FIN>.  A sample with opcode
+B<PROF_OP_WRITE> is generated when samples are written to disk.
+
+4. Note that samples may appear out of order in the PE file if
+multiple threads are active.  The same is true during the startup
+activity noted above due to differences in how the startup samples are
+flushed -- they are not buffered in the global PE profile array.
+
+5. Out-of-range PEs in the PE list will be silently ignored.
+
+6. B<mpp_profile_new> and B<mpp_profile_start> are nearly identical.
+The first returns the new sample to the caller, while the second
+requires that a pointer to the sample be provided to the call. The
+intent of introducing B<mpp_profile_new> is to provide a
+slightly easier call to use (in terms of lines of code), e.g.
+
+  mpp_profile_t sample = mpp_profile_new();
+
+versus
+
+  mpp_profile_t sample;
+  mpp_profile_start(&sample);
+
+7. B<mpp_profile_new_detail> allows the user to create a sample with
+a detail level. The sample will be saved only if the runtime detail value
+from the environment variable C<VPROF_DETAIL> (see L<vprof(3)|vprof> for more
+information) is greater than or equal to the detail level of the sample.
+This is a way to control the level of profiling detail at run time, and
+it is similar to the way actimer handles detail levels.
+
+8. Limiting the amount of data written to disk can be controlled using
+the B<MPP_PROFILE_DISK_LIMIT_GB> environment variable. This is a limit
+for the entire job. This value is used to compute a per process disk usage
+limit based on the number of PEs that are enabled for profiling.
+B<VPROF_DISK_LIMIT_GB> can be set to set a per-process limit (see
+L<vprof(3)|vprof> for more information), but B<MPP_PROFILE_DISK_LIMIT_GB>
+will override that value. The default disk limit is 1 TiB, which is
+equivalent to setting B<MPP_PROFILE_DISK_LIMIT_GB>=1024.
+
+=head1 EXAMPLES
+
+1. The easiest way to gather traces on all PEs for the entire duration
+of the program is use the following:
+
+  export VPROF_DETAIL=0
+
+Note this starts at time 0 and the duration defaults to the entire run
+time.
+
+2. This command gathers traces from the 16 specified PEs for a total
+of 999 seconds, starting 5 seconds after the job starts:
+
+  export VPROF_DETAIL=0
+  export VPROF_PE_LIST="0-3,8-11,101,197,200-255:10"
+  export VPROF_TIMES="5,999"
+  srun -n 256 a.out
+
+Note that the last part of the PE list gives a strided interval which
+contains the PEs 200, 210, 220, 230, 240, and 250.
+
+3. This example shows how to call the API for a user-specified event:
+
+  enum { init, do_work, sort };
+
+  mpp_profile_t sample = mpp_profile_new();
+
+  [...user's code...]
+  // for example sort "item_count" items
+
+  // end of user-defined trace event
+  mpp_profile_stop_user(&sample, sort, -1, item_count);
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_init(3)|mpp4_init>,
+L<vprof(3)|vprof>,
+L<vpvis(1)|vpvis>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

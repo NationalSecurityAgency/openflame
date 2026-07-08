@@ -1,0 +1,65 @@
+=pod
+
+=head1 NAME
+
+convey_free - destroy a conveyor
+
+=head1 SYNOPSIS
+
+  #include <convey.h>
+
+  int convey_free(convey_t* c);
+
+=head1 DESCRIPTION
+
+Calling B<convey_free()> destroys a conveyor and releases all memory that
+it allocated.  This is a collective operation.  It is legal if and only if
+the local state of I<c> is 'complete' or 'dormant'.  In other words, if the
+last operation on the conveyor was a successful C<convey_reset()> or a
+C<convey_advance()> that returned C<convey_DONE>, then B<convey_free()> may
+be called.  If the operation is legal on every process and is called
+collectively, then it succeeds.
+
+If the argument I<c> is C<NULL>, then B<convey_free()> always succeeds.
+
+=head1 RETURN VALUE
+
+The return value is C<convey_OK> on success, or negative on failure.
+
+=head1 ERRORS
+
+As usual, a negative return value can be translated into a printable string
+by calling C<convey_error_string()>.  The only plausible errors are:
+
+=over
+
+=item *
+
+The conveyor is in the wrong state (not 'complete' or 'dormant')
+
+=item *
+
+The current (mpp_utilV4) communicator is wrong: not the one used
+to construct the conveyor
+
+=back
+
+=head1 SEE ALSO
+
+L<convey_advance(3)|convey_advance>,
+L<convey_error_string(3)|convey_error_string>,
+L<convey_free(3)|convey_free>,
+L<convey_new(3)|convey_new>,
+L<convey_new_elastic(3)|convey_new_elastic>,
+L<convey_reset(3)|convey_reset>,
+L<conveyors(7)|conveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

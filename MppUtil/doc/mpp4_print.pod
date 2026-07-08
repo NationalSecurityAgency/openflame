@@ -1,0 +1,229 @@
+=pod
+
+=head1 NAME
+
+mprint, mprint_np, mprint_world, vmprint, mfprint, mfprint_np, mfprint_world, vmfprint
+mprint_set_level, mprint_get_level, mprint_set_fp, mprint_get_fp,
+mprint_set_filter, mprint_get_filter, mprint_set_format,
+mprint_get_format, mprint_set_ftime, mpp_usage - printing filtered by PE number and verbosity
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ void  mprint            (int who, int level, const char *fmt, ...);
+ void  mprint_np         (int who, int level, const char *fmt, ...);
+ void  mprint_world      (int who, int level, const char *fmt, ...);
+ void  vmprint           (int who, int level, const char *fmt, va_list ap);
+ void  mfprint           (FILE* fp, int who, int level, const char *fmt, ...);
+ void  mfprint_np        (FILE* fp, int who, int level, const char *fmt, ...);
+ void  mfprint_world     (FILE* fp, int who, int level, const char *fmt, ...);
+ void  vmfprint          (FILE *fp, int who, int level, const char *fmt, va_list ap);
+ int   mprint_set_level  (int level);
+ int   mprint_get_level  (void);
+ FILE *mprint_set_fp     (FILE *fp);
+ FILE *mprint_get_fp     (void);
+ mprint_filter_fcn mprint_set_filter (mprint_filter_fcn fcn);
+ mprint_filter_fcn mprint_get_filter (void);
+ int   mprint_set_format (const char *fmt);
+ int   mprint_get_format (char *fmt, size_t size);
+ int   mprint_set_ftime  (const char *fmt);
+ void  mpp_usage         (bool then_exit);
+
+ typedef int (*mprint_filter_fcn)(FILE *stream, const char *format, ...);
+
+=head1 DESCRIPTION
+
+These functions perform multi-PE printing under the control of the
+I<who> and I<level> parameters.  A given PE performs a print if and
+only if I<who> is equal to the ID of the calling PE and the current
+verbosity is at least I<level>.
+
+Each line of mprint output optionally contains a prefix that reports
+useful information (timestamp, PE number, function name, etc.).
+
+The printing functions that don't specify an explicit file handle print to
+a default stream, initially C<stdout>.  B<mprint_set_fp> replaces the
+default stream and returns the prior default.
+
+B<mprint_get_fp> gets the current default file handle.
+
+B<mprint> performs a print where I<who> is interpreted with
+respect to the current active communicator.
+
+B<mprint_np> is similar to mprint, but prints without a prefix (np = no
+prefix).
+
+B<mprint_world> is similar to mprint, but I<who> is interpreted relative
+to MPP_COMM_WORLD.
+
+B<Mfprint>, B<mfprint_np>, and B<mfprint_world> are identical to B<mprint>,
+B<mprint_np>, and B<mprint_world>, respectively, except that they explicitly
+specify the output file handle.  The functions B<vmprint> and B<vmfprint> are
+identical to B<mprint> and B<mfprint>, respectively, except that they take
+a I<va_list> as an argument, rather than a variable number of arguments.
+
+B<mprint_set_filter> allows one to apply a user-defined filter to each
+line of formatted output from the B<mprint> family. The default filter
+is C<fprintf>. Passing in NULL as the filter will silence all
+mprints -- even those at verbosity <= 0. Unlike most mpp_utilV4 functions,
+B<mprint_set_filter> is safe to call before C<mpp_util_init>.
+
+B<mprint_get_filter> returns the current mprint filter function.
+The initial one is C<fprintf>.
+
+B<mprint_set_format> specifies the format string for use by subsequent
+(prefixed) mprint functions. This function will be called at init time if
+the environment variable B<MPP_PRINT> is set (see L</ENVIRONMENT>).
+
+B<mprint_get_format> returns the current format string, if it fits, in
+the space specified by I<fmt> and I<size>.
+
+B<mprint_set_ftime> specifies the timestamp format for subsequent
+(prefixed) mprint functions.  This function will be called at init
+time if the environment variable B<MPP_FTIME> is set (see L</ENVIRONMENT>).
+
+The B<mpp_usage> function reports usage information for mpp_utilV4 command line
+and environment variables. If I<then_exit> is true it then exits by calling
+mpp_exit(0), otherwise it returns.
+Note that only PE 0 will actually print the usage information.
+
+B<mprint_set_level> will set the verbosity level and return the prior
+one. It is usually not necesary to call this function since it is
+automatically set at init time based on the environment variable
+C<MPP_VERBOSE> and/or the command line argument C<--mpp_verbose>.
+
+B<mprint_get_level> returns the current verbosity level.
+
+=head2 Format Strings
+
+The argument to B<mprint_set_format> is a string that will be prepended to
+each line of output. Conversion characters, as noted below, are treated
+specially:
+
+  %a, %A - absolute PE
+  %c, %C - internal communicator ID
+  %d, %D - thread id
+  %f, %F - source filename
+  %h, %H - hostname
+  %l, %L - line number
+  %n, %N - size of communicator (PROCS)
+  %p, %P - shape of communicator
+  %r, %R - relative PE (MY_PROC)
+  %s, %S - subroutine name
+  %t, %T - timestamp
+
+Lowercase versions of the conversion characters just print the raw
+information, while the uppercase version adds descriptive text
+(e.g. PE X, Line Y, Host Z, ...). The exception is the case of the
+timestamp where uppercase T and lowercase t behave identically.
+The user can also specify a minimum field width, as in printf; e.g., "%3D".
+The minimum width applies to the first (typically only) argument for
+that item.
+
+The argument to B<mprint_set_ftime> is a format string suitable for
+L<strftime(3)>. Note that the timestamp will only be printed if "%t"
+or "%T" is included in the overall mprint format.
+
+=head1 RETURN VALUES
+
+The functions B<mprint_set_format>, B<mprint_get_format>, and
+B<mprint_set_ftime> return 0 on success and a negative value on failure.
+All other "get" functions return the current value of the particular item.
+All other "set" functions return the value of the item prior to
+changing it.
+
+=head1 ENVIRONMENT
+
+The environment variable B<MPP_PRINT> can be used to control the default
+mprint format string.  It can be set to an arbitrary string, including
+conversion characters.  It can also be set to these particular integer
+values, which have special meaning:
+
+  0 - equivalent to format "" (no prefix)
+  1 - equivalent to format "%T%A: "
+  2 - equivalent to format "%T%A: %s> "
+  3 - equivalent to format "%T%A: %F %s %L> "
+  4 - equivalent to format "%T%H %A: %F %s %L> "
+  5 - equivalent to format "%T%A %R %C %P: %s> "
+  6 - equivalent to format "%T%A %R %C %P: %F %s %L> "
+  7 - equivalent to format "%T%H %A %R %C %P: %F %s %L> "
+
+If threading is enabled, then each format adds " %D" as well, to
+report the thread ID.
+If the environment variable is unset, then format 2 is used.
+
+The environment variable B<MPP_FTIME> can be used to control the default
+mprint timestamp format. It can be set to an arbitrary string,
+including conversion characters.  It can also be set to these
+particular integer values, which have special meaning:
+
+  0 - no timestamp
+  1 - equivalent to strftime format "%d-%b %T "
+
+=head1 NOTES
+
+Using a I<level> parameter of -1 has a special effect: the B<mprint> is
+done to both stderr and the file handle returned by
+B<mprint_get_fp>. This behavior applies only to the functions
+B<mprint>, B<mprint_np> and B<mprint_world>.
+
+The cost of a suppressed mprint should be small.
+When measured on 2015-era CPUs, the cost was around 5-10 nanoseconds.
+
+A call to B<mprint_set_filter> with argument C<NULL>, just prior to
+C<mpp_util_end> or C<mpp_util_fin>, is useful to suppress the (often
+lengthy) timing report. Otherwise, B<mprint_set_filter> is recommended only
+for advanced users. In most cases it suffices to modify the verbosity
+instead.
+
+These functions are thread-safe as long as the library was called at
+runtime in thread-safe mode. However, note that the state for the
+various C<mprint_set_> functions is shared by all threads on a PE.
+
+=head1 EXAMPLES
+
+  #include <mpp_utilV4.h>
+
+  int main (int argc, char *argv[])
+  {
+    argc = mpp_util_init(argc, argv, mpp_init_null(0));  // no threading
+
+    //all PEs with numbers 0 mod 16 say hello
+    if (0 == (MY_PROC & 0xf))
+      mprint(MY_PROC, 0, "Hello!\n");
+
+    mpp_barrier(1);
+
+    //change the mprint format
+    mprint_set_ftime("%d-%b %T ");
+    mprint_set_format("%A: %F: %T :: ");
+
+    //all PEs with numbers 15 mod 16 say hello using the new format
+    if (1 == (MY_PROC & 0xf))
+      mprint(MY_PROC, 0, "Hello!\n");
+
+    //Print something at verbosity level 1, which will not print unless
+    //the env variable MPP_VERBOSE or the run time option --mpp_verbose is
+    //set appropriately.
+    mprint(0, 1, "mprint with verbosity control\n");
+
+    // waits for all PEs, then tears down mpp mode and exits
+    mpp_util_end();
+
+    return 0;
+  }
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_print_all(3)|mpp4_print_all>,
+L<mpp4_comm(3)|mpp4_comm>,
+L<mpp4_init(3)|mpp4_init>,
+L<strftime(3)>, L<fprintf(3)>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

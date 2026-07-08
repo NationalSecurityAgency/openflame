@@ -1,0 +1,161 @@
+=pod
+
+=head1 NAME
+
+Loom_Split, Loom_Join - subdivide a parallel task
+
+=head1 SYNOPSIS
+
+  #include <loom.h>
+
+  int Loom_Split(int color, uint64_t options);
+  void Loom_Join(void);
+
+=head1 DESCRIPTION
+
+B<Loom_Split()> is a collective operation that can only be called from a
+parallel task, and must be called by every thread in that task.  It begins
+by (in effect) calling B<Loom_Execute()> to drain the task queue.  It then
+divides the parallel task into parallel subtasks, each with its own
+parallel subwarp.  Threads that provide the same nonnegative value for
+I<color> end up in the same subwarp, and threads that provide different
+nonnegative values for I<color> end up in different subwarps.  The subwarps
+are given consecutive warp IDs starting at 0.  B<Loom_Split()> then
+returns, and execution of the caller continues within the new tasks.
+
+The I<options> argument can affect the core depth and team size for each
+subwarp (see L<loom_begin_pattern(3)|loom_pattern> for an introduction to
+these concepts).  Threads that provide the same nonnegative I<color> should
+also provide the same I<options>.  If a subtask has a smaller core depth
+than the parallel task that called B<Loom_Split()>, then the excess threads
+are put to sleep during the execution of the subtask.  They wake up when
+the subwarps rejoin and return from B<Loom_Split()> with a value of -1.
+Similarly, a thread that provides a negative value for I<color> is put to
+sleep until the subwarps rejoin, at which point B<Loom_Split()> returns -1
+on such threads.
+
+B<Loom_Join()> is a collective operation that can only be called from a
+parallel task that was created by B<Loom_Split()>.  It waits until all the
+tasks created by that B<Loom_Split()> have terminated.  Then it dissolves
+the corresponding warps, reinstates their parent warp, and returns.
+Execution continues in the parent task, namely the one that called
+B<Loom_Split()>.  At that point, all results enqueued by the split tasks
+via C<loom_post_result()> become available for retrieval via
+C<loom_get_result()>.
+
+If a thread in a task created by B<Loom_Split()> returns from the parallel
+function that was launched by loom, it makes an implicit call to
+B<Loom_Join()>.  More precisely, for each call to B<Loom_Split()> on that
+thread that has not been balanced by a matching B<Loom_Join()>, it makes an
+implicit call to B<Loom_Join()>.  The completion of these calls returns
+control to a parallel task that was launched either by
+C<loom_create_spmd()> or C<loom_enqueue_parallel()>.  The thread then
+participates in the termination of that task as usual.
+
+=head1 OPTIONS
+
+The function B<Loom_Split()> accepts a bitwise OR of the following options,
+each of which is given by a macro with one nonnegative integer argument.
+
+=over
+
+=item C<LOOM_CORE_DEPTH>(I<d>)
+
+Uses at most I<d> threads per core for the subwarp that shares this value
+of I<color>.  Any excess threads becomes idle temporarily.  If this option
+is omitted, I<d> is zero, or the core depth of the calling warp is not
+defined, then all threads of the given I<color> continue into the subwarp.
+
+=item C<LOOM_TEAM_SIZE>(I<t>)
+
+Reorganizes the threads of the subwarp corresponding to this value of
+I<color> into teams of size I<t>.  If this option is omitted or I<t> is
+zero, then the team size for the subwarp becomes 1.
+
+=back
+
+=head1 RETURN VALUE
+
+B<Loom_Split()> returns -1 if the calling thread participates in no
+subwarp, and otherwise it returns the thread ID of the calling thread in
+its new parallel warp: the same value that would be returned by an
+immediately following call to C<loom_thread_id()>.  The IDs of threads in a
+newly created warp are in the same order as the IDs of those threads in the
+parent warp.  In particular, the thread of smallest ID that provides a
+given I<color> to B<Loom_Split()> becomes the thread of ID 0 in its
+subwarp.
+
+=head1 ERRORS
+
+Calling B<Loom_Split()> with negative values of I<color> on all threads
+is a fatal error because it would cause all threads to go to sleep forever.
+Instead the program aborts.
+
+Calling B<Loom_Join()> in a parallel task that was not created by
+B<Loom_Split()> is an unrecoverable error: it causes the program to abort.
+
+If threads that provide the same nonnegative I<color> provide different
+I<options>, then B<Loom> emits an error message and arbitrarily chooses one
+of the given I<options> values to configure the subwarp of that I<color>.
+
+=head1 EXAMPLES
+
+If B<Loom_Split()> is used to split a warp without making any threads idle,
+then the calling code can look very simple.  For example, if we want to split
+the even- and odd-numbered threads into different warps, we can write:
+
+  int color = loom_thread_id() % 2;
+  Loom_Split(color, 0);
+  ... do some work in the subwarp ...
+  Loom_Join();
+
+If some threads are being put to sleep, then the return value of
+B<Loom_Split()> must be examined.  For example, suppose our warp is
+hyperthreaded with core depth of 2 (two hyperthreads per core) and we want
+to perform a computation using only one thread per core to avoid contention
+for CPU resources.  We would write:
+
+  if (Loom_Split(0, LOOM_CORE_DEPTH(1)) >= 0) {
+    ... do some work in the subwarp ...
+    Loom_Join();
+  }
+
+Here B<Loom_Split()> creates only one subwarp, containing half the threads,
+while the other threads sleep until B<Loom_Join()> is called.  Sleeping
+threads use no execution resources.
+
+=head1 NOTES
+
+The way to change the team size in a parallel task is to call
+B<Loom_Split()> with the color fixed to 0, as in the example above, and
+later restore the old state by calling B<Loom_Join()>.  Because
+B<Loom_Split()> creates a subwarp, any results posted by tasks enqueued
+while the new team size is in effect and then executed by B<Loom_Execute()>
+must be retrieved prior to the call to B<Loom_Join()>.
+
+Remember that B<Loom_Split()> executes all currently enqueued subtasks
+before proceeding.  Any results posted by those subtasks, and any other
+results already present in the result queue, are inaccessible to the
+subwarps created by B<Loom_Split()>; they belong to the parent task
+instead.  Such results become available again after the matching call to
+B<Loom_Join()>.
+
+=head1 SEE ALSO
+
+L<loom_begin_pattern(3)|loom_pattern>,
+L<loom_create_spmd(3)|loom_create_spmd>,
+L<loom_enqueue_parallel(3)|loom_enqueue>,
+L<Loom_Execute(3)|loom_execute>,
+L<loom_get_result(3)|loom_get_result>,
+L<loom_post_result(3)|loom_post_result>,
+L<loom(7)|loom>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

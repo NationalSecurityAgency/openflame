@@ -1,0 +1,23 @@
+=pod
+
+=head1 NAME
+
+usort_distribute - use a sorter object to distribute items into buckets
+
+=head1 SYNOPSIS
+
+  #include <usort.h>
+
+  int64_t usort_distribute(usort_t* sorter, int64_t n_items, void* data,
+                           ???);
+
+=head1 DESCRIPTION
+
+This function has not been defined or implemented.
+
+=head1 SEE ALSO
+
+L<usort_create(3)|usort_create>, L<usort_error_string(3)|usort_error_string>,
+L<usort_sort(3)|usort_sort>, L<usort(7)|usort>
+
+=cut

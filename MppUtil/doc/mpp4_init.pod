@@ -1,0 +1,303 @@
+=pod
+
+=head1 NAME
+
+mpp_util_init, mpp_util_fin, mpp_util_end, mpp_exit, mpp_exit2,
+mpp_util_exists, mpp_assert, mpp_assert_msg, MPP_NDEBUG - start, stop, or abort mpp_utilV4
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ int   mpp_util_init (int argc, char *argv[], mpp_threading_t *threading);
+ int   mpp_util_fin  (void);
+ void  mpp_util_end  (void);
+ void  mpp_exit      (int status);
+ void  mpp_exit2     (int status, long nsec);
+ bool  mpp_util_exists(void);
+ void  mpp_assert    (scalar expression);
+ void  mpp_assert_msg(scalar expression, char *format, ...);
+
+=head1 DESCRIPTION
+
+B<mpp_util_init> sets up the mpp_utilV4 library. It can only be called
+I<once per program> and returns when the library is properly
+initialized. Users should call it early in the life of their process
+and only a single thread per PE may call it.  It modifies I<argv> to
+remove mpp-specific command line arguments and returns a new I<argc>
+to reflect this (see L</NOTES>).
+
+B<mpp_util_init> optionally supports thread-safety. The user enables
+this mode by passing specific functions as the last argument
+(I<threading>). This table summarizes the current support for
+thread-safety:
+
+  Last argument (threading)                 Mode
+  ---------------------------               --------
+  mpp_init_pthread(int level)               Pthreads
+  mpp_init_loom(int level, bool all_comms)  Loom
+  mpp_init_null(int ignored)                none
+  NULL                                      none
+
+The values of I<level> denote the requested multithreading level for
+the underlying communication library (OpenSHMEM or MPI). The supported
+values are:
+
+=over
+
+=item MPP_THREAD_DEFAULT
+
+=item MPP_THREAD_SINGLE
+
+=item MPP_THREAD_FUNNELED
+
+=item MPP_THREAD_SERIALIZED
+
+=item MPP_THREAD_MULTIPLE
+
+=back
+
+The I<level> parameter is ignored in the non-thread-safe case. For
+more details see L</EXAMPLES> and L<mpp4_thread>.
+
+On some machines, e.g. Cray MPP, an additional call may be required
+to initialize comms on worker threads.  Setting the I<all_comms> parameter
+to true in B<mpp_init_loom> will call such setup routines (if available)
+on every Loom thread.  In the pthreads case no such option is available
+since B<mpp_util> has no knowledge of what threads the user may have
+spawned.
+
+B<mpp_util_fin> blocks waiting for all PEs, calls C<mpp_util_summarize>
+to report on the parallel run, then tears down the mpp_utilV4
+library.  No further mpp calls can be made after B<mpp_util_fin>.
+
+B<mpp_util_end> is equivalent to B<mpp_util_fin>, but all PEs exit after the
+B<mpp_util_fin> returns. The use of B<mpp_util_end> is generally
+recommended, since it attempts to return proper exit codes to the job
+scheduler, for instance (see L</NOTES>).
+
+When called by any PE, B<mpp_exit> causes the entire parallel job to
+terminate.  This can be useful when fatal errors are encountered, and
+is also a possible mechanism for dealing with eurekas.
+
+B<mpp_exit2> is identical to B<mpp_exit> except that, in a parallel
+context (i.e. C<MPP_MIMD> is true), it sleeps for I<nsec> nanoseconds before
+performing the global exit.  This can be useful if you wish to allow
+for multiple PEs to report status or errors prior to terminating the
+entire job.  If the I<nsec> value is negative then a default amount of
+50 milliseconds (5.0e7 nsec) will be used.
+
+For both exit calls it is possible to generate a core file if
+I<status> is non-zero. To enable this feature set the environment
+variable B<MPP_ABORT> to 1 (or any non-zero integer).
+
+B<mpp_util_exists> returns true on a PE if the library has already been
+initialized by a call to B<mpp_util_init>, otherwise it returns false.
+
+B<mpp_assert> and B<mpp_assert_msg> are parallel versions of B<assert>
+which should never cause a deadlock.  If the assertion is false on any
+PE then B<mpp_assert> prints B<assert>-style debugging info and then
+calls mpp_exit(1) in a parallel context, or abort() in the
+non-parallel/uniprocessor case; B<mpp_assert_msg> is analogous, but
+with a custom message specified by a C<printf>-style I<format>.  Note
+that B<mpp_assert> and B<mpp_assert_msg> are I<not> collective
+routines.  Similar to assert, B<mpp_assert> and B<mpp_assert_msg> can
+be disabled at compile time by defining the macro B<MPP_NDEBUG>.
+
+=head1 RETURN VALUES
+
+B<mpp_util_init> returns a new I<argc> value, reflecting the length of
+the modified I<argv> array.  By convention, B<mpp_util_fin> returns 99 if
+mpp_job_post_eureka was called by the PE (for details see
+L<mpp4_job>). The other functions are void.
+
+=head1 ENVIRONMENT
+
+B<mpp_util_init> recognizes certain environment variables listed below:
+
+ MPP_VERBOSE=%d          sets mprint verbosity
+
+ MPP_PRINT=%s            sets mprint format string
+
+ MPP_FTIME=%s            sets mprint timestamp format
+
+ MPP_DEBUG=%d            if set, enables runtime debugging (see L<mpp4_barrier>)
+
+ MPP_ABORT=%d            if non-zero, then abort() when an B<mpp_exit> call with
+                         non-zero status is called; this can be helpful to
+                         generate a core file, for instance
+
+ MPP_ENV=%d              if positive, prints relevant environment variables
+                         during startup
+
+ MPP_BACKTRACE=%d        if non-zero, installs a signal handler for
+                         SIGUSR1 and SIGUSR2 to write a backtrace to a
+                         file; see L<NOTES> for details.
+
+ MPP_ACTIMER=%d          sets detail level for internal timers
+
+ MPP_CHECKPOINT=%s       sets checkpoint file
+
+ MPP_DD_ALARM_SECS       Allows control of deadlock detection during initialization
+                         (i.e. B<mpp_util_init>).  See L<NOTES>.
+
+ MPP_JOBID=%d            sets PE index in null/uniprocessor mode
+
+ MPP_NJOBS=%d            sets total PEs in null/uniprocessor mode
+
+ VPROF_PE_LIST=%s        specifies PEs to profile (see L<vprof>)
+
+ VPROF_TIMES=%s          specifies start time and duration for profiling (see L<vprof>)
+
+ VPROF_DIR               advanced (see L<vprof>)
+
+ VPROF_BUF_MB            advanced (see L<vprof>)
+
+ VPROF_DISABLE_MODULE    advanced (see L<vprof>)
+
+
+=head1 NOTES
+
+1. In the Loom case when multithreaded comms are desired, it is expected
+that the user will call C<loom_create()> I<prior> to calling B<mpp_util_init>.
+
+2. All of these functions except B<mpp_exit> are mpp_utilV4 collectives, so
+are not thread-safe. In particular, B<mpp_util_init> should only be called
+by the main thread prior to any worker threads calling into the library.
+And one of B<mpp_util_fin> or B<mpp_util_end> should be called only after
+joining threads.
+
+3. B<mpp_util_init> parses command line options as shown below. The
+non-deprecated ones (prefixed by C<mpp_>, C<-mpp_>, or C<--mpp_>) will
+be removed from I<argv> and a new I<argc> will be returned,
+reflecting the size of the modified I<argv> array. See L</EXAMPLES>.
+
+4. Some of the environment variables recognized by B<mpp_util_init> can also
+be set with command line arguments:
+
+=over
+
+=item *
+
+C<MPP_VERBOSE>: mpp_verbose=%d, -mpp_verbose %d, --mpp_verbose %d, or (deprecated) verbose=%d
+
+=item *
+
+C<MPP_DEBUG>:  mpp_debug=%d, -mpp_debug %d, --mpp_debug %d
+
+=item *
+
+C<MPP_JOBID>:  mpp_jobid=%d, -mpp_jobid %d, --mpp_jobid %d, or (deprecated) -jobid %d
+
+=item *
+
+C<MPP_NJOBS>:  mpp_njobs=%d, -mpp_njobs %d, --mpp_njobs %d, or (deprecated) -njobs %d
+
+=item *
+
+C<MPP_BACKTRACE>: mpp_backtrace=%d, -mpp_backtrace %d, --mpp_backtrace %d
+
+=back
+
+5.  Note that in a parallel program (i.e. C<MPP_MIMD> true) a default sleep
+of 50 milliseconds is applied in the function B<mpp_exit>.  In other words, this
+call is equivalent to
+
+  mpp_exit2(status, -1)  OR  mpp_exit2(status, 5.0e7)
+
+6. Under Slurm, the return code of C<srun> is the maximum of the return
+codes from each PE. By convention we treat a return code from srun of
+0 as normal job completion, and a return code of 99 as a eureka. Users
+are encouraged to use B<mpp_util_end> as it follows these conventions.
+B<mpp_util_end> is implemented as:
+
+  exit(mpp_util_fin())
+
+7. When B<MPP_BACKTRACE> is non-zero, a signal handler is installed for
+C<SIGUSR1> and C<SIGUSR2>.  When a PE is sent one of these signals, it will
+write a backtrace to a PE-specific file.  In a parallel program
+launched via Slurm, the file will be named
+backtrace.${SLURM_JOB_ID}.${SLURM_PROCID}; otherwise, it will be
+backtrace.${process ID}.  If the signal is SIGUSR2, the process will then
+C<abort()>.
+
+8. By default, B<mpp_util_init> will abort if it takes longer than 120
+seconds.  This behavior can be disabled by setting the environment variable
+C<MPP_DD_ALARM_SECS> to 0.  Or you can change the default timeout by
+setting this to a positive value (number of seconds).  To test the
+feature itself you can set it to a pair of integers, e.g. "2,3".  This
+says to set the timeout to 2 seconds and to insert a 3 second sleep
+during B<mpp_util_init>.  The expected output in such a case is:
+
+  INFO: dd_alarm_secs is 2  test_secs is 3
+  ERROR: apparent deadlock/hang during init, calling _Exit(1)
+
+=head1 EXAMPLES
+
+A very simple mpp_utilV4 program:
+
+ #include <mpp_utilV4.h>
+
+ int main (int argc, char *argv[])
+ {
+   bool exit_flag = false;
+   // argv will be modified to remove arguments parsed by mpp_util
+   // a new argc is returned
+   argc = mpp_util_init(argc, argv, mpp_init_null(0));  // no threading
+   //  ...
+   if (exit_flag) {
+     mprint(MY_PROC, 0, "fatal ERROR\n");
+     mpp_exit(1);
+   }
+
+   mprint(MY_PROC, 0, "hello from PE %ld\n", MY_PROC);
+
+   // waits for all PEs, then tears down mpp mode and exits
+   mpp_util_end();
+  }
+
+An example which demonstrates how Loom with multithreaded communications can
+be set up. Today only a few systems (e.g., HPE Cray EX) support this.
+
+ #include <mpp_utilV4.h>
+ // header below is only needed if using loom
+ #include <mpp_utilV4_loom.h>
+
+ int main (int argc, char *argv[])
+
+ {
+   loom_create(0, 0);
+   // argv will be modified to remove arguments parsed by mpp_util
+   // a new argc is returned
+   //                                setup for comms on all threads:
+   argc = mpp_util_init(argc, argv, mpp_init_loom(MPP_THREAD_MULTIPLE, true));
+   //  ...
+   if (something_terrible) {
+     mprint(MY_PROC, 0, "fatal ERROR\n");
+     mpp_exit(1);
+   }
+
+   mprint(MY_PROC, 0, "hello from PE %ld\n", MY_PROC);
+
+   // one valid termination strategy for loom code:
+   int ret = mpp_util_fin();
+   loom_destroy(LOOM_CLEANUP);
+   exit(ret);
+ }
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_alloc(3)|mpp4_alloc>,
+L<mpp4_barrier(3)|mpp4_barrier>,
+L<mpp4_comm(3)|mpp4_comm>,
+L<mpp4_job(3)|mpp4_job>,
+L<mpp4_print(3)|mpp4_print>,
+L<mpp4_profile(3)|mpp4_profile>,
+L<mpp4_thread(3)|mpp4_thread>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

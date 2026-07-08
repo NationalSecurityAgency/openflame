@@ -1,0 +1,166 @@
+=pod
+
+=head1 NAME
+
+LOOMIFY_PARALLEL, LOOMIFY_SERIAL, LOOM_TASK - launch any function via loom
+
+=head1 SYNOPSIS
+
+  #include <loom.h>
+
+  LOOMIFY_PARALLEL(extern, Func, type1, param1, ..., typen, paramn)
+  LOOMIFY_SERIAL(static, func, type1, param1, ..., typen, paramn)
+
+  loom_enqueue_parallel(n_threads, LOOM_TASK(Func, arg1, ..., argn));
+  loom_enqueue_serial(n_threads, LOOM_TASK(func, arg1, ..., argn));
+  loom_enqueue_tangled(n_threads, LOOM_TASK(func, arg1, ..., argn));
+  loom_ravel(LOOM_TASK(func, arg1, ..., argn));
+
+
+=head1 DESCRIPTION
+
+These macros make it convenient to enqueue a loom task that invokes a
+function with any number of arguments of any types, rather than a single
+argument of type C<void*>.
+
+Suppose you have a function C<Func> with I<n> parameters and return type
+C<void> that you wish to execute as a parallel loom task.  The macro
+B<LOOMIFY_PARALLEL> makes the necessary declarations:
+
+  LOOMIFY_PARALLEL(sclass, Func, type1, param1, ..., typen, paramn)
+
+Here C<sclass> is an optional storage class specifier such as C<static>
+or C<extern> that applies to C<Func>; it can be blank, but the following
+comma must not be omitted.  The token sequence C<typek> is the type of
+the kth formal parameter of C<Func>, and C<paramk> is the (arbitrary)
+name of the kth formal parameter.  Note the commas between the types
+and parameter names.
+
+Now, at any point where the declarations created by B<LOOMIFY_PARALLEL>
+are in scope, you can write
+
+  loom_enqueue_parallel(n_threads, LOOM_TASK(Func, arg1, ..., argn));
+
+where C<arg1>, ..., C<argn> are the arguments to be passed to C<Func>
+when it begins executing.  When the task is enqueued, these arguments
+are copied to a structure on the heap, which is automatically freed when
+the task completes.  The arguments are passed to every thread that
+executes the task.
+
+Likewise, if you have a function C<func> with I<n> parameters and return
+type C<void*> that you wish to execute as a serial or entangled loom task,
+you can make the necessary declarations with
+
+  LOOMIFY_SERIAL(sclass, Func, type1, param1, ..., typen, paramn)
+
+and enqueue the task in one of the following ways, as appropriate:
+
+  loom_enqueue_serial(n_threads, LOOM_TASK(func, arg1, ..., argn));
+  loom_enqueue_tangled(n_threads, LOOM_TASK(func, arg1, ..., argn));
+  loom_ravel(LOOM_TASK(func, arg1, ..., argn));
+
+=head2 Features
+
+=over
+
+=item *
+
+The function you wish to call (C<Func> or C<func>) does not need to be
+previously declared, because B<LOOMIFY_PARALLEL> or B<LOOMIFY_SERIAL>
+emits an appropriate declaration for it.  If the function has already
+been declared, then the compiler will check whether the declarations
+agree.
+
+=item *
+
+If you wish to pass options to your C<loom_enqueue> function, you can
+OR them (or add them) after the B<LOOM_TASK> expression, like so:
+
+  loom_enqueue_serial(n, LOOM_TASK(func, arg1, arg2) | LOOM_TEAM_SIZE(2));
+
+This works because B<LOOM_TASK> expands to the last three mandatory
+arguments of a C<loom_enqueue> function.
+
+=item *
+
+You can loomify a function that takes no arguments.  The syntax is,
+for example,
+
+  LOOMIFY_SERIAL(extern, func, void)
+
+and then C<LOOM_TASK(func)>. This is the only case in which
+B<LOOMIFY_SERIAL> and B<LOOMIFY_PARALLEL> accept an odd number of
+arguments.
+
+=back
+
+
+=head1 EXAMPLES
+
+Here is an example taken from some parallel sorting code and simplified
+slightly for clarity.  A header file includes the following declaration:
+
+  LOOMIFY_PARALLEL(, Count_Parallel,
+                   const usort_plan_t*, plan,
+                   int64_t, n_items,
+                   void*, source,
+                   const uint64_t*, splitters,
+                   uint64_t*, counts,
+                   void*, shared_scratch)
+
+Some of the corresponding executable code looks like this:
+
+  parms = plan->parameters;
+  if (n_threads == 1)
+    parms->counter(n, source, parms->field, counts, task->s_item);
+  else {
+    int64_t n_big = n_threads * parms->dimension;
+    uint64_t bigcounts[n_big];
+    loom_enqueue_parallel(n_threads,
+                          LOOM_TASK(Count_Parallel,
+                                    plan, n, source, NULL, counts, bigcounts));
+    loom_wait();
+  }
+
+
+=head1 CAVEATS
+
+The type C<typek> of each function parameter C<paramk> must be such that
+a declaration of the form
+
+  typek paramk;
+
+is valid C.  This condition can always be arranged by means of suitable
+C<typedef>s.
+
+When B<LOOM_TASK> makes copies of function arguments, it performs a
+shallow copy, not a deep copy.  If, for example, one of the arguments is
+a pointer to a local structure, and the structure goes out of scope
+before the task executes, then the task will reference undefined memory
+because only the pointer was copied.  This is a general issue with loom
+tasks that the "loomify" macros do not solve.  Task functions and
+enqueuing code must cooperate to allocate and deallocate complex
+argument structures at the appropriate times.
+
+
+=head1 RESTRICTIONS
+
+The number of function parameters must be fixed, not varying, and must
+not exceed 24.
+
+
+=head1 SEE ALSO
+
+L<loom_enqueue_parallel(3)|loom_enqueue>,
+L<loom(7)|loom>
+
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

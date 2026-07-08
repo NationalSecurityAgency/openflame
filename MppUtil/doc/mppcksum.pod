@@ -1,0 +1,102 @@
+=pod
+
+=head1 NAME
+
+mppcksum - checksum all regular files in a directory tree
+
+=head1 SYNOPSIS
+
+ mppcksum [options] -d path
+
+=head1 DESCRIPTION
+
+The B<mppcksum> program walks the directory tree rooted at I<path>
+(which can be a single file) and performs SHA-256 or Fletcher digests
+on all files, or file chunks when the file size exceeds a threshold.
+It prints the results to standard output.  The I/O and hashing work is
+parallelized over PEs.
+
+=head1 OPTIONS
+
+When an option value is marked with an asterisk (*), it means that
+the value is measured in bytes and accepts an optional suffix:
+
+  {k, m, g, t, p} for 1024^{1,2,3,4,5}
+  {K, M, G, T, P} for 1000^{1,2,3,4,5}
+
+For instance, C<1g> would mean 1 GiB or 1,073,741,824 bytes.
+
+=over
+
+=item B<-b> I<value>*
+
+Limit the total number of bytes hashed to I<value>.
+
+=item B<-c> I<value>*
+
+Specifies the chunk size for the hashes.  Files of size up to I<value> are
+hashed in their entirety; otherwise individual chunks of I<value> bytes
+will be hashed, with a possible partial last chunk.
+
+=item B<-g> I<mode>
+
+Specifies the checksum algorithm to use: 0 means no checksum,
+1 means SHA-256, and 2 means Fletcher64.  The default I<mode> is 1
+if SHA-256 is available, and otherwise 2.
+
+=item B<-m> I<number>
+
+Limit the total number of files hashed to I<number>.
+
+=item B<-s> I<value>*
+
+Only hash files whose size is at least I<value>.
+
+=item B<-S> I<value>*
+
+Only hash files whose size is at most I<value>.
+
+=back
+
+=head2 Expert Options
+
+=over
+
+=item B<-o> I<count>
+
+In calls to C<ftw()>, limit the number of concurrent open file descriptors
+to I<count>.  The default is 499.
+
+=item B<-t> I<mode>
+
+Specify a mode for testing.  If I<mode> is 1, only open the files;
+do not hash them.  If I<mode> is 2, walk the directory tree but do
+not even open the files.
+
+=item B<-w> I<mode>
+
+Specify how worker PEs wait for work.  A I<mode> of 0 means busy-wait; a
+I<mode> of 1 means nanosleep for 100 microseconds; a I<mode> of 2 means
+sleep for 1 second.  The default I<mode> is 0.
+
+=back
+
+=head1 NOTES
+
+1. To get a simple, well-defined hash of all hashes run:
+
+  grep sha256\( <output_file> | cut -b 1-72 | grep -v grep | sort | sha256sum
+
+2. To make a well-ordered file suitable for diff:
+
+  grep sha256\( <output_file> | sort -k 1,1
+
+=head1 SEE ALSO
+
+L<nftw(3)>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

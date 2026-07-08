@@ -1,0 +1,11 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+# Add required dependencies here with find_dependency
+find_dependency(Threads)
+find_dependency(Openflame)
+find_dependency(Actimer)
+find_dependency(Loom)
+
+include("${CMAKE_CURRENT_LIST_DIR}/USortTargets.cmake")

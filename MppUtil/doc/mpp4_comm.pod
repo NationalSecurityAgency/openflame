@@ -1,0 +1,193 @@
+=pod
+
+=head1 NAME
+
+MPP_COMM_WORLD, MPP_COMM_CURR, MPP_COMM_NULL,
+mpp_comm_num_free, mpp_comm_num_in_use, mpp_comm_id, mpp_comm_destroy,
+mpp_comm_is_equal, mpp_comm_is_world, mpp_comm_is_null, mpp_comm_split,
+mpp_comm_split2D, mpp_comm_split3D, mpp_comm_split_strided - create and
+manage communicators (teams)
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ int   mpp_comm_num_free  (void);
+ int   mpp_comm_num_in_use(void);
+ long  mpp_comm_id        (mpp_comm_t comm);
+ int   mpp_comm_destroy   (mpp_comm_t *comm);
+ bool  mpp_comm_is_equal  (mpp_comm_t a, mpp_comm_t b);
+ bool  mpp_comm_is_world  (mpp_comm_t comm);
+ bool  mpp_comm_is_null   (mpp_comm_t comm);
+ int   mpp_comm_split     (long x, mpp_comm_t *comm);
+ int   mpp_comm_split2D   (long x, mpp_comm_t *commX, mpp_comm_t
+                           *commY);
+ int   mpp_comm_split3D   (long x, long y, mpp_comm_t *commX,
+                           mpp_comm_t *commY, mpp_comm_t *commZ);
+ int   mpp_comm_split_strided(long start, long stride, long size,
+                           mpp_comm_t *comm)
+
+=head1 DESCRIPTION
+
+Communicators provide a general mechanism for creating subsets of
+PEs which collaborate on a task. The routines mentioned here simply
+create, identify, and compare communicators.  See
+L<mpp4_comm_stack(3)|mpp4_comm_stack> for details on how to make
+communicators active.
+
+After C<mpp_util_init> has been called, the active communicator is the
+global one containing all PEs, namely B<MPP_COMM_WORLD>. All additional
+communicators are created by calls to one of the split routines:
+
+=over
+
+=item B<mpp_comm_split>
+
+Attempts to split the active communicator into
+equal rows of size I<x>, and returns the row communicator of which the
+calling PE is a member-- this is precisely the behavior if I<x>
+divides C<PROCS>.  If I<x> does not divide C<PROCS> then the last row
+will be partial, with size strictly less than I<x>.  Note that the
+term row refers to a set of PEs which are consecutive (1-up) in the
+current active communicator.
+
+=item B<mpp_comm_split2D>
+
+Identical to B<mpp_comm_split>, but it returns both
+row and column communicators of which the calling PE is a member. Rows
+are derived from adjacent PEs, while columns are interleaved, with PEs
+at a stride (=I<x>).
+
+=item B<mpp_comm_split3D>
+
+Like B<mpp_comm_split2D>, but adds an extra
+dimension. Here I<x> and I<y> determine the length of the rows and
+columns, respectively.  I<x> * I<y> must divide C<PROCS> for the current
+communicator. Returns the three communicators of which the calling PE
+is a member, corresponding to x-, y-, and z-dimensions respectively.
+
+=item B<mpp_comm_split_strided>
+
+This differs from other split functions
+in that it creates just a single new team, based on the parameters
+I<start>, I<stride>, and I<size>. PEs which are part of the new
+team receive (via I<comm>) a new valid communicator while all other
+PEs get C<MPP_COMM_NULL>. All PEs, whether within the new communicator
+or not, return 0 for a valid call. The caller can subsequently use
+B<mpp_comm_is_null> to determine if PEs are contained in the new
+communicator or not.
+
+=back
+
+B<mpp_comm_destroy> destroys a communicator previously return by one of
+the split calls. It is the user's responsibility to make sure the
+communicator is inactive prior to calling B<mpp_comm_destroy>.
+
+A fixed amount of static symmetric workspace is available in the
+library for communicators. B<mpp_comm_num_free> tells the user the maximum
+number of additional communicators that can be created at a given
+time. And B<mpp_comm_num_in_use> returns the complement: the number
+of communicators currently in use.
+
+B<mpp_comm_id> is purely informational. It returns a C<long int> which,
+at any given time during program execution, has these properties:
+
+=over
+
+=item *
+
+PEs in the same communicator return an identical value
+
+=item *
+
+PEs in different communicators return different values
+
+=back
+
+B<mpp_comm_is_equal> returns true if and only if two communicators are
+logically equivalent.
+
+B<mpp_comm_is_world> checks for logical equivalence to B<MPP_COMM_WORLD>.
+
+B<mpp_comm_is_null> checks for logical equivalence to B<MPP_COMM_NULL>.
+
+=head1 RETURN VALUES
+
+The split and destroy functions return 0 on success and a negative
+value on failure.
+
+The equality operators return true if equal, false otherwise.
+
+See L</DESCRIPTION> for remaining return codes.
+
+=head1 NOTES
+
+Communicators are passed by value to routines that do not modify
+them. For convenience, uninitialized communicators can be set to
+B<MPP_COMM_NULL>.
+
+Creating a communicator does not make it active. See
+L<mpp4_comm_stack(3)|mpp4_comm_stack> for further details.
+
+Currently mechanisms are only provided for regular (a.k.a. strided)
+communicators: those whose global PE numbers form an arithmetic
+progression.  The OpenSHMEM 1.x back-end imposes the additional restriction
+that the stride between PEs must be a power of two.  This restriction is
+not present in MPI and we expect it to be lifted in a future revision of
+OpenSHMEM.
+
+For each of the split calls, if a communicator isn't required for
+a particular dimension, simply pass NULL as the argument for that dimension.
+
+=head1 EXAMPLES
+
+A code fragment which demonstrates splitting into rows and columns:
+
+  mpp_comm_t row_comm, col_comm;
+
+  mprint(0, 0, "splitting %ld PROCS into rows of len %d\n", PROCS, row_len);
+  if (mpp_comm_split2D(row_len, &row_comm, &col_comm) < 0) {
+    mprint(0, 0, "ERROR: split failed!!!\n");
+    mpp_exit(1);
+  }
+
+  mpp_comm_push(row_comm, true);  // switch to rows
+  mprint(0, 0, "sum of (1) - rows:   %6ld\n", mpp_accum_long(1));
+
+  mpp_comm_pop(true);  // back to MPP_COMM_WORLD
+  mprint(0, 0, "sum of (1) - global: %6ld\n", mpp_accum_long(1));
+
+  mpp_comm_push(col_comm, true);  // switch to cols
+  mprint(0, 0, "sum of (1) - cols:   %6ld\n", mpp_accum_long(1));
+  mpp_comm_pop(true);  // back to MPP_COMM_WORLD
+
+  mpp_comm_destroy(&row_comm);  // cleanup
+  mpp_comm_destroy(&col_comm);
+
+Note that one could use B<mpp_comm_swap> to switch directly between
+rows and columns.
+
+Output of sample run on 8 PEs with row_len=4:
+
+  PE 0: main> splitting 8 PROCS into rows of len 4
+  PE 0: mpp_comm_set_internal> new_idx is 1
+  PE 0: mpp_comm_set_internal> new_idx is 2
+  PE 4: main> sum of (1) - rows:        4
+  PE 0: main> sum of (1) - rows:        4
+  PE 0: main> sum of (1) - global:      8
+  PE 1: main> sum of (1) - cols:        2
+  PE 2: main> sum of (1) - cols:        2
+  PE 3: main> sum of (1) - cols:        2
+  PE 0: main> sum of (1) - cols:        2
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_comm_stack(3)|mpp4_comm_stack>,
+L<mpp4_id(3)|mpp4_id>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

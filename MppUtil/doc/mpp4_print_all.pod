@@ -1,0 +1,129 @@
+=pod
+
+=head1 NAME
+
+mprint_all, mprint_all_np, mfprint_all, mfprint_all_np, MPP_PRINT_ALL -
+collective printing
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ void  mprint_all        (int level, const char *fmt, ...);
+ void  mprint_all_np     (int level, const char *fmt, ...);
+ void  mfprint_all       (FILE* fp, int level, const char *fmt, ...);
+ void  mfprint_all_np    (FILE* fp, int level, const char *fmt, ...);
+
+=head1 DESCRIPTION
+
+B<mprint_all> and B<mfprint_all> are collective routines which
+coalesce output from many PEs and print (to stdout or I<fp>
+respectively) only the unique output strings.  The first PE in each
+equivalence class will do the printing and, by default, a list of PEs
+in the class and count of PEs will be preprended to the output.   As
+in the B<mprint> case, printing is subject to the verbosity given by
+I<level>.  And note that different PEs can set different I<level>s
+in the same collective call.
+
+The environment variable B<MPP_PRINT_ALL> controls the format of the
+printing for these routines and is independent of the variable
+C<MPP_PRINT> used by the non-collective printing routines.  The
+default value is
+
+  "%T%32E %U: %s> "
+
+Two new conversion characters have been added just for the
+B<mprint_all> functions.  As for B<mprint>, lowercase characters mean
+that raw information is returned while uppercase characters yield
+some descriptive text as well:
+
+=over
+
+=item *
+
+%e, %E - list of PEs, optionally with a maximum width
+
+=item *
+
+%u, %U - count of PEs in this class
+
+=back
+
+The list of PEs is condensed in the sense that consecutive PEs will be
+reported as a range, "a-b".  The overall list of ranges and/or single PEs
+is then comma-separated.
+
+Other conversion characters from the standard C<mprint> routines can also
+be used, but realize that they are interpreted only by the first PE in
+the class so they may or may not be meaningful to you.  Both B<mprint>
+and B<mprint_all> share the timestamp format set by
+C<mprint_set_ftime> or the environment variable C<MPP_FTIME>.
+
+The B<mprint_all_np> and B<mfprint_all_np> routines are identical to
+the other pair of routines, except that they print with the fixed
+prefix of:
+
+  "%32E %U: "
+
+=head1 NOTES
+
+1. The maximum possible length of any particular PE list is limited to
+a value internal to the library.  As of this writing, lists of more
+than 256 characters will be truncated, regardless of the width
+requested by the user.
+
+2. The functions make an effort to restrict themselves to the
+specified width, if given.  However, at least one PE or PE range is
+always reported, so the width may be exceeded in certain cases.
+
+3. Like all mpp_utilV4 collectives, these routines are not
+thread-safe. It is the user's responsibility to ensure that only a
+single thread per PE is in a collective routine at any given time.
+
+=head1 EXAMPLES
+
+Sample source:
+
+  mprint_all(0, "hello all, using mfprint_all\n");
+  if (0x1 & MY_PROC)
+    mprint_all(0, "hello from all odd PEs\n");
+  else
+    mprint_all(0, "hello from all even PEs\n");
+  mprint_all(0, ((MY_PROC % 100) == 0) ? "mod 100: zero\n" : "mod 100: non-zero\n");
+
+Output with default format on 16 PEs:
+
+  PE[0-15] <count=16>: main> hello all, using mfprint_all
+  PE[0,2,4,6,8,10,12,14] <count=8>: main> hello from all even PEs
+  PE[1,3,5,7,9,11,13,15] <count=8>: main> hello from all odd PEs
+  PE[0] <count=1>: main> mod 100: zero
+  PE[1-15] <count=15>: main> mod 100: non-zero
+
+Output with default format on 433 PEs:
+
+  PE[0-432] <count=433>: main> hello all, using mfprint_all
+  PE[0,2,4,6,8,10,12,14,16,18,...] <count=217>: main> hello from all even PEs
+  PE[1,3,5,7,9,11,13,15,17,19,...] <count=216>: main> hello from all odd PEs
+  PE[0,100,200,300,400] <count=5>: main> mod 100: zero
+  PE[1-99,101-199,201-299,...] <count=428>: main> mod 100: non-zero
+
+Output with C<MPP_PRINT_ALL="%20E %U: "> on 37 PEs:
+
+  PE[0-36] <count=37>: hello all, using mfprint_all
+  PE[0,2,4,6,8,10,...] <count=19>: hello from all even PEs
+  PE[1,3,5,7,9,11,...] <count=18>: hello from all odd PEs
+  PE[0] <count=1>: mod 100: zero
+  PE[1-36] <count=36>: mod 100: non-zero
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_init(3)|mpp4_init>,
+L<mpp4_print(3)|mpp4_print>,
+L<strftime(3)>, L<fprintf(3)>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

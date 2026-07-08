@@ -1,0 +1,184 @@
+=pod
+
+=head1 NAME
+
+MPP_COMM_CURR,
+mpp_comm_push, mpp_comm_pop, mpp_comm_swap, mpp_comm_switch,
+mpp_comm_stack_depth, mpp_comm_stack_is_empty, mpp_comm_stack_is_full -
+manage the global stack of communicators (teams)
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ int   mpp_comm_push      (mpp_comm_t comm, bool with_barriers);
+ mpp_comm_t mpp_comm_pop  (bool with_barriers);
+ mpp_comm_t mpp_comm_swap (mpp_comm_t comm, bool with_barriers);
+ int   mpp_comm_switch    (mpp_comm_t comm, bool with_barriers);
+ int   mpp_comm_stack_depth(void);
+ int   mpp_comm_stack_is_empty(void);
+ int   mpp_comm_stack_is_full(void);
+
+=head1 DESCRIPTION
+
+Unlike MPI, mpp_utilV4 maintains a global stack of communicators.
+Most calls in the library do not take a communicator as an argument;
+rather they implicitly operate on the communicator at the top of the
+stack.  B<MPP_COMM_CURR> is equal to this currently active
+communicator.  The collective routines B<mpp_comm_push>,
+B<mpp_comm_pop>, B<mpp_comm_swap>, and B<mpp_comm_switch> are used to
+manipulate the global stack and thereby change the active
+communicator.
+
+B<mpp_comm_push> pushes the specified communicator on the top of the
+stack and makes it active.
+
+B<mpp_comm_pop> pops the communicator at the top of the stack off, making
+the next communicator active. It returns the prior active communicator.
+
+B<mpp_comm_swap> is a pop followed by a push. It returns the prior active
+communicator.
+
+B<mpp_comm_switch> is equivalent to a swap, but instead returns an integer:
+0 on success, -1 on failure.
+
+B<mpp_comm_stack_depth> returns the number of communicators currently on the stack.
+
+B<mpp_comm_stack_is_empty> returns true if and only if the stack
+is empty (not recommended!).
+
+B<mpp_comm_stack_is_full> returns true if and only if the stack
+has hit the maximum depth, meaning no further pushes are possible.
+
+=head1 RETURN VALUES
+
+B<mpp_comm_push> and B<mpp_comm_switch> return 0 on success and negative
+values on failure.  B<mpp_comm_pop> and B<mpp_comm_swap> return the prior active
+communicator on success and B<MPP_COMM_NULL> on failure.
+
+See L</DESCRIPTION> for remaining return codes.
+
+=head1 NOTES
+
+1. The stack manipulation commands each take a boolean, I<with_barriers>.
+If this boolean is true then a barrier operation is carried out both
+before and after the stack modification is carried out (the library
+will confirm that the stack is non-empty prior to calling each
+barrier).  This is I<generally recommended>. However, there are cases
+where asynchronous changes are needed; see L</EXAMPLES> below.
+In such cases one should pass false to omit the barrier operations.
+
+2. The current active communicator is shared by all threads in a PE
+(i.e. process). As such, while one thread in a PE is modifying the
+communicator stack it is unsafe for any sibling threads to make mpp_utilV4
+calls or read shared state, such as C<PROCS> and C<MY_PROC>, until the
+communicator stack call returns. In general it's recommended that
+sibling threads be safely blocked by a sychronization operation
+(e.g. thread barrier) while the communicator stack is being
+manipulated.
+
+3. Libraries which do not need to manipulate the stack need no explicit
+programming changes to run in subgroups.  All operations are
+implicitly carried out with respect to B<MPP_COMM_CURR>.
+
+If a library does need to manipulate the stack, then it should push
+the new communicator during its startup, and pop it prior to returning
+to the calling routine. If the communicator is actually created by the
+library then it should also destroy it when it is no longer needed, so
+that communicators are not leaked.
+
+4. The following operations are deprecated:
+
+=over
+
+=item *
+
+Popping the only communicator off the stack, leaving it empty.
+
+=item *
+
+Pushing onto a stack which is already completely full.
+
+=back
+
+Currently these operations work but print a warning. In a future
+release they will cause the job to abort (via C<mpp_exit>).
+
+=head1 EXAMPLES
+
+This complex example shows how to use push and pop when
+asynchronously distributing work to clusters of cooperating PEs.
+
+  // For "N" jobs on clusters of size "cluster_size"
+
+  mpp_comm_t row;    // A row is a cluster that cooperates on a job
+  mpp_comm_t column; // The first column contains the cluster leaders
+  mpp_comm_split2D(cluster_size, &row, &column);
+
+  bool is_leader = false;
+
+  // Switch to rows to identify leaders
+  mpp_comm_push(row, true);
+
+  // First PE in each row is the leader
+  if (0 == MY_PROC)
+    is_leader = true;
+
+  // Switch to colums
+  mpp_comm_push(column, true);
+
+  // Create mpp_job on column with the row leaders (i.e. first column)
+  static mpp_job_t job;
+  if (is_leader) {
+    // Only initialize a job on the cluster leaders
+    if (mpp_job_init(&job, 0, 1, N, MPP_JOB_DEFAULT(), MPP_JOB_CP_DISABLE())) {
+      mprint_all(0, "ERROR: Failed to initialize job\n");
+      mpp_exit(1);
+    }
+  }
+
+  // Switch back to rows
+  mpp_comm_pop(true);
+
+  while (1) {
+    uint64_t next;
+
+    // Get the next job on the column with the leaders
+    if (is_leader) {
+      mpp_comm_push(column, false);
+      next = mpp_job_next(&job, false);
+      mpp_comm_pop(false);
+    }
+
+    // an easy trick to broadcast from PE 0 across the row
+    next = mpp_accum_long((0 == MY_PROC) ? next : 0);
+    if (next == MPP_JOB_NONE) {
+      mprint(0, 0, "cluster done\n");
+      break;
+    }
+
+     mprint(MY_PROC, 0, "Working on %ld %s\n", next, (is_leader) ? "LEADER" : "");
+    // do your actual work using this cluster of N PEs
+    // ...
+    // ...
+    // wait for entire cluster to complete
+    mpp_barrier(1);
+  }
+
+  // back to original communicator
+  mpp_comm_pop(true);
+}
+
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_comm(3)|mpp4_comm>,
+L<mpp4_id(3)|mpp4_id>,
+L<mpp4_job(3)|mpp4_job>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

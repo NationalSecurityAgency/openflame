@@ -1,0 +1,102 @@
+=pod
+
+=head1 NAME
+
+convey_item_size, convey_parameter - retrieve a conveyor parameter
+
+=head1 SYNOPSIS
+
+  #include <convey.h>
+
+  size_t convey_item_size(convey_t* c);
+  size_t convey_parameter(convey_t* c, int which);
+
+=head1 DESCRIPTION
+
+A call to B<convey_item_size()> on a conveyor I<c> returns the item size
+(in bytes) of the current communication session for I<c>.  This value is
+the I<item_bytes> argument of the most recent call to C<convey_begin()>.
+
+A call to B<convey_parameter()> on a conveyor I<c> retrieves a internal
+parameter value for I<c>, determined by I<which>.  The valid options for
+I<which> are indexed by the C<enum convey_parameter> type (see below).
+
+Calling B<convey_parameter()> on a C<NULL> conveyor is allowed, but this
+operation may be collective on the current (mpp_utilV4) communicator, or
+the "world" communicator if conveyors were not built on mpp_utilV4.  Such a
+call returns a meaningful default value for asynchronous conveyors if such
+a value exists, and otherwise returns 0.
+
+=head1 OPTIONS
+
+The recognized values for the I<which> argument, and their meanings, are:
+
+=over
+
+=item B<convey_HOPS>
+
+The number of hops each item makes.
+
+=item B<convey_PROCS>
+
+The number of participating processes.
+
+=item B<convey_LOCAL_PROCS>
+
+The number of processes per local group, used for local hops.
+
+=item B<convey_BUFFER_BYTES>
+
+The number of bytes per internal message buffer, which restricts
+the item size in C<convey_begin()>.
+
+=item B<convey_BUFFER_DEPTH>
+
+The multiplicity of buffers used for point-to-point communication,
+for example 2 (double buffering).
+
+=item B<convey_MONSTER_BYTES>
+
+The maximum item size for C<convey_epush()>.
+
+=item B<convey_ITEM_BYTES>
+
+The item size for the current communication session, if any.
+
+=back
+
+=head1 RETURN VALUE
+
+If the conveyor I<c> is C<NULL> or in a dormant state, then
+B<convey_item_size()> returns 0.
+
+If the I<which> value is not valid or not meaningful for the conveyor
+I<c>, then B<convey_parameter()> returns 0.
+
+=head1 ERRORS
+
+None.
+
+=head1 NOTES
+
+By calling B<convey_parameter> on a C<NULL> conveyor, one can choose
+default values for some parameters of C<convey_new_tensor()> or
+C<convey_new_etensor()> while controlling other parameters.
+
+=head1 SEE ALSO
+
+L<convey_new_etensor(3)|convey_new_elastic>,
+L<convey_new_tensor(3)|convey_new>,
+L<convey_features(3)|convey_features>,
+L<convey_statistic(3)|convey_statistic>,
+L<conveyors(7)|conveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

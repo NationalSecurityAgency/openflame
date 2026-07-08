@@ -1,0 +1,245 @@
+=pod
+
+=head1 NAME
+
+convey_new, convey_new_simple, convey_new_tensor - construct a conveyor for fixed-sized items
+
+=head1 SYNOPSIS
+
+  #include <convey.h>
+
+  convey_t* convey_new(size_t max_bytes, size_t n_local,
+                       const convey_alc8r_t* alloc, uint64_t options);
+  convey_t* convey_new_simple(size_t capacity, const convey_alc8r_t* alloc,
+                              const convey_mpp_a2a_t* a2a, uint64_t options);
+  convey_t* convey_new_tensor(size_t capacity, int order, size_t n_local,
+                              size_t n_buffers, const convey_alc8r_t* alloc,
+                              uint64_t options);
+
+=head1 DESCRIPTION
+
+The collective function B<convey_new()> builds a conveyor for many-to-many
+communication of fixed-sized items among processes.  If the conveyor
+library was built on C<mpp_utilV4>, then the set of processes involved is
+determined by the current C<mpp_utilV4> communicator.  Otherwise all
+processes in the parallel program are involved (C<SHMEM_TEAM_WORLD> or
+C<MPI_COMM_WORLD>).
+
+As a generic constructor, B<convey_new()> tries to maximize conveyor
+performance subject to the given limit I<max_bytes> on the number of bytes
+per process used internally by the conveyor.  If no available conveyor is
+compatible with this limit, then it builds a conveyor that uses as little
+memory as possible.  Setting I<max_bytes> to C<SIZE_MAX> removes the limit;
+this value is generally recommended, as efficient conveyors tend to use
+little memory anyway.
+
+If the environment variable C<CONVEY_BUFFER_SIZE> is set to a positive
+integer, then the conveyor will prefer to transfer data in buffers of
+approximately that size.  Otherwise the buffer size defaults to a value
+built into the conveyor library.  Once the conveyor is built, each call to
+C<convey_begin()> will set the item size for the subsequent communication
+session.  The item size will be limited by the buffer size.
+
+If the environment variable C<CONVEY_BULKSYNC> is set to a nonzero value,
+then the conveyor will be synchronous.  Otherwise it will be asynchronous,
+which generally saves memory and improves performance.
+
+The argument I<n_local> sets the size of local groups of processes that the
+conveyor should use for fast communication, normally through shared memory.
+If I<n_local> is nonzero, it must divide the number of processes involved.
+If I<n_local> is zero, then the constructor will use a default value.  The
+value is obtained from the environment variable C<CONVEY_NLOCAL> if
+possible.  Otherwise, the conveyor library tries to determine the number
+I<p> of processes per node, and divides by 2 unless I<p> is odd or the
+total number of processes I<n> is very large. If I<p> cannot be determined,
+or I<p> does not divide I<n>, then I<n_local> defaults to 1.
+
+The conveyor will obtain memory for communication buffers from the provided
+I<alloc> structure, if provided.  Otherwise (if I<alloc> is C<NULL>) it
+will use system functions such as C<shmem_malloc()> to obtain such memory.
+The structure I<*alloc> need not stay in scope; B<convey_new()> copies it.
+The type I<convey_alc8r_t> is defined as:
+
+  struct convey_alc8r {
+    void* alc8r;
+    void* (*grab)(void* alc8r, size_t size, const char* tag, uint64_t value);
+    void  (*free)(void* alc8r, void* ptr);
+  };
+
+The first field I<alc8r> is always passed as the first argument to the
+C<grab()> and C<free()> functions.  Here C<grab()> is akin to C<malloc()>,
+but it takes extra I<tag> and I<value> arguments that can be used for
+debugging.  Wherever the conveyor library calls C<grab()>, it passes its
+source file name and line number as I<tag> and I<value>.
+
+To obtain full control over the type and configuration of the conveyor,
+call B<convey_new_simple()> or B<convey_new_tensor()> instead of
+B<convey_new()>.
+
+=head2 Synchronous Conveyors
+
+The collective function B<convey_new_simple()> builds a bulk synchronous
+single-hop conveyor that uses a mechanism such as C<MPI_Alltoallv> to move
+data.  Such conveyors can require a great deal of memory for buffers if the
+number of processes is large.  The I<capacity> argument sets the number of
+bytes per buffer.  Each process has an outgoing buffer for every process
+(including itself), and likewise an incoming buffer for every process.
+
+If the conveyor library is built on C<mpp_utilV4>, then the conveyor will
+use C<mpp_alltoall_simple()> for bulk synchronous communication.  In this
+case the I<a2a> argument can be a pointer to an object of type
+<mpp_alltoall_t>, which the conveyor will use; or if I<a2a> is C<NULL>, it
+will use a default strategy.  If the conveyor library is not built on
+C<mpp_utilV4>, then I<a2a> is ignored.
+
+The arguments I<alloc> and I<options> have the same meaning as for
+B<convey_new()> (see L</OPTIONS> below).
+
+=head2 Asynchronous Conveyors
+
+The collective function B<convey_new_tensor()> builds an asynchronous
+conveyor in which each item makes I<order> hops.  This value must be 1, 2,
+or 3.  At most one of the hops will be non-local, while the others take
+place within processor groups of size I<n_local>.  Each hop (first, second,
+or third) has its own collection of communication buffers, and every buffer
+can hold I<capacity> bytes, which may include header bytes and internal
+routing tags as well as item bytes.  The argument I<n_buffers> sets the
+number of outgoing buffers and the number of incoming buffers on each
+internal point-to-point communication link.  It must be a power of two.
+
+The arguments I<alloc> and I<options> have the same meaning as for
+B<convey_new()>.
+
+
+=head1 OPTIONS
+
+For B<convey_new()> and B<convey_new_simple()>, the argument I<options> can
+be the bitwise OR of any set of the following constants.  For
+B<convey_new_tensor()>, the option C<convey_opt_SCATTER> is not accepted.
+
+=over
+
+=item B<convey_opt_RECKLESS>
+
+Turn off some error checks (for example, that the I<pe> argument of
+C<convey_push()> is in range) to gain speed.
+
+=item B<convey_opt_DYNAMIC>
+
+Allocate and deallocate large buffers in C<convey_begin()> and
+C<convey_reset()>, respectively, rather than in the conveyor
+constructor (such as B<convey_new()>) and C<convey_free()>.
+
+=item B<convey_opt_QUIET>
+
+Do not report severe errors by printing a message; just return the error
+codes.
+
+=item B<convey_opt_SCATTER>
+
+Optimize for the case in which successive pushes tend to target
+random PEs, rather than dwelling on the same PE for a while.
+
+=item B<convey_opt_PROGRESS>
+
+Obtain a "steady" conveyor: one that ensures that all pushed items
+are delivered, provided only that every PE continues to call
+C<convey_pull()> and C<convey_advance()>.  Otherwise delivery is only
+guaranteed after all PEs have declared that they are done pushing.
+
+=item B<convey_opt_ALERT>
+
+Print warning messages if the conveyor detects any unexpected
+condition that may reduce performance.
+
+=item B<convey_opt_COMPRESS>
+
+Turn on data compression, if possible, for non-local hops. Standard
+compression methods will be used unless C<convey_set_codec()> is
+called.
+
+=item B<convey_opt_ORDERED>
+
+Request that for every pair (A,B) of processes, items sent from
+A to B are pulled in the order that they were pushed.
+
+=item B<convey_opt_ABORT>
+
+Request that all errors that would normally result in negative return codes
+cause a call to C<abort()> instead, thus behaving like an assertion
+failure.
+
+=back
+
+
+=head1 RETURN VALUE
+
+If successful, B<convey_new()>, B<convey_new_simple()>, or
+B<convey_new_tensor()> returns a pointer to an opaque C<convey_t> object.
+On failure, it returns C<NULL>.  It is possible for some processes to
+return C<NULL> while others return non-C<NULL> pointers.
+
+
+=head1 ERRORS
+
+If process 0 observes a failure, it will print an error message to standard
+output unless the C<convey_opt_QUIET> option was given.  The error
+conditions include:
+
+=over
+
+=item *
+
+The I<option> argument includes an unrecognized or invalid option.
+
+=item *
+
+The given I<n_local> value does not divide the number of processes.
+
+=item *
+
+The given I<alloc> structure includes a C<NULL> function pointer.
+
+=item *
+
+An attempt to allocate memory failed.
+
+=back
+
+
+=head1 NOTES
+
+The choice of I<n_local> can have a significant effect on the performance
+of multi-hop asynchronous conveyors (the usual kind), and often must be
+tuned by experiment.  On systems with dual-socket nodes, the most common
+choices are the number of processes per socket and the number of processes
+per node.  The lesser value is usually better unless the number of nodes in
+the job is very large or the number of processes per node is very small.
+On recent systems with 64 or more cores per socket, setting I<n_local> to
+half the number of processes per socket can be even better.
+
+The usual choice for I<n_buffers> is 2.  Occasionally a value of 4 yields
+slightly better performance.  If memory pressure is extreme, a value of 1
+would save memory at the cost of performance.
+
+
+=head1 SEE ALSO
+
+L<biconvey_borrow(3)|biconvey_borrow>,
+L<convey_begin(3)|convey_begin>,
+L<convey_free(3)|convey_free>,
+L<convey_new_elastic(3)|convey_new_elastic>,
+L<convey_new_etensor(3)|convey_new_elastic>,
+L<convey_reset(3)|convey_reset>,
+L<convey_set_codec(3)|convey_set_codec>,
+L<conveyors(7)|conveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

@@ -1,0 +1,11 @@
+pkgname=mpp_utilV4
+prefix=@CMAKE_INSTALL_PREFIX@
+libdir=@CMAKE_INSTALL_PREFIX@/@CMAKE_INSTALL_LIBDIR@
+includedir=@CMAKE_INSTALL_PREFIX@/@CMAKE_INSTALL_INCLUDEDIR@
+
+Name: ${pkgname}
+Description: A framework for parallel applications
+Version: @PROJECT_VERSION@
+Requires: actimer
+Libs: -L${libdir} -l${pkgname} -lrt -lm @COMM_LDFLAGS@ @PC_SHMEM_LIBS@ @PC_MPI_LIBS@ @PC_PTHREAD_LIBS@
+Cflags: -I${includedir}

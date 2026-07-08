@@ -1,0 +1,330 @@
+=pod
+
+=head1 NAME
+
+mpp_tid, mpp_init_null, mpp_init_pthread, mpp_init_loom,
+mpp_thread_ctl_loom, Mpp_Barrier_Loom, mpp_thread_get_level, mpp_thread_ctl,
+mpp_actimer_accumulate, mpp_actimer_accumulate_all_modules -
+enable safe multithreading in mpp_utilV4
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ long mpp_tid (void);
+
+ // not multithreaded
+ mpp_threading_t *mpp_init_null(int ignored);
+
+ // support for Pthreads
+ #include <mpp_utilV4_pthread.h>
+
+ mpp_threading_t *mpp_init_pthread(int level);
+
+ // support for Loom
+ #include <mpp_utilV4_loom.h>
+
+ mpp_threading_t *mpp_init_loom(int level, bool all_comms);
+ int mpp_thread_ctl_loom(ulong ops);
+ void Mpp_Barrier_Loom(bool debug_hint);
+
+ // additional functions
+ int  mpp_thread_get_level(void);
+ void mpp_thread_ctl      (ulong ops);
+ void mpp_actimer_accumulate(void);
+ void mpp_actimer_accumulate_all_modules(void);
+
+=head1 DESCRIPTION
+
+The functions B<mpp_init_pthread> and B<mpp_init_loom> provide a
+mechanism for mpp_utilV4 to implement thread-safety. They are passed
+as the final argument to mpp_util_init to select thread-safe mode. If
+thread-safety is not required then B<mpp_init_null> can be used
+instead. This table summarizes the modes by argument to B<mpp_util_init>:
+
+  Last argument (threading)        Mode
+  ---------------------------      --------
+  mpp_init_pthread(level)          Pthreads
+  mpp_init_loom(level, all_comms)  Loom
+  mpp_init_null(ignored)           none
+  NULL                             none
+
+Note that B<mpp_init_pthread> and B<mpp_init_loom> are implemented in
+the specified header files which must be included by the user. The
+I<level> parameter is a request from the user for a specified level of
+multithreading support from the underlying communication library.  See
+L</NOTES> for more details.
+
+In the Loom case the user can request that every thread be allowed to
+communicate.  If I<all_comms> is true then registration of
+threads with the NIC is handled during the call to mpp_util_init.
+Otherwise (or in the case of Pthreads) it is the user's responsibility
+to register and unregister threads with the NIC via the
+B<mpp_thread_ctl> or B<mpp_thread_ctl_loom> functions.
+
+In thread-safe mode B<mpp_tid>
+returns the value returned by C<mpp_threading.tid()>.  The intent is
+that this should be a unique identifier for the calling thread on
+this PE.  If no such function is available, then it returns -1.
+
+The use of B<mpp_thread_ctl> is an advanced feature for users to
+control timing details (by ACTIMER) and availability of multithreaded
+communications.  See L</NOTES> for more details.
+B<mpp_thread_ctl_loom> is provided for Loom applications and simply
+calls B<mpp_thread_ctl> with the specified argument on all worker
+threads. Note that it is an error to call B<mpp_thread_ctl_loom> in
+any other context than the root warp, and results will be undefined in
+this case.
+
+The Loom parallel routine B<Mpp_Barrier_Loom> is provided as a helper
+to sync all threads (in the current warp) and PEs (in the current
+communicator). It is equivalent to:
+
+ Loom_Barrier();
+ if (0 == loom_thread_id())
+   mpp_barrier(debug_hint);
+ Loom_Barrier();
+
+B<mpp_thread_get_level> returns the actual level of thread-safety at
+which the library is executing.  Note that this could be different
+from what you requested depending on the capabilities of the underlying
+communication library.  See L</NOTES> for details on the different
+levels.
+
+=head1 NOTES
+
+1. The values of I<level> denote the requested multithreading level
+for the underlying communication library (OpenSHMEM or MPI). The
+supported values are:
+
+=over
+
+=item MPP_THREAD_DEFAULT
+
+=item MPP_THREAD_SINGLE
+
+=item MPP_THREAD_FUNNELED
+
+=item MPP_THREAD_SERIALIZED
+
+=item MPP_THREAD_MULTIPLE
+
+=back
+
+The I<level> parameter is ignored in the non-thread-safe case. The
+levels are mapped to their OpenSHMEM or MPI
+equivalents. B<MPP_THREAD_SINGLE> should not be used in thread-safe
+mode.  B<MPP_THREAD_FUNNELED> asserts that only a single thread per PE
+will make calls into the underlying communications library.
+B<MPP_THREAD_SERIALIZED> allow for multiple threads to make calls, but
+not concurrently; they are serialized by a monolithic
+lock. B<MPP_THREAD_MULTIPLE> asserts that multiple threads per PE will
+make calls concurrently.
+
+If B<MPP_THREAD_DEFAULT> is passed, the behavior is:
+
+  Case                  Value used
+  ------------------    ---------------------
+  thread-aware SHMEM    SHMEM_THREAD_MULTIPLE
+  other SHMEM           none
+  MPI                   MPI_THREAD_SERIALIZED
+
+
+2. The B<tid> function provided in <F<mpp_utilV4_pthread.h>> and
+<F<mpp_utilV4_loom.h>> gives each thread a unique 0-up identifier.
+
+3. The supported operations for B<mpp_thread_ctl> and
+B<mpp_thread_ctl_loom> are given by or-ing together these values:
+
+=over
+
+=item MPP_OP_ACTIMER_INITIALIZE
+
+=item MPP_OP_THREAD_REGISTER
+
+=item MPP_OP_THREAD_UNREGISTER
+
+=item MPP_OP_ACTIMER_START
+
+=item MPP_OP_ACTIMER_STOP
+
+=item MPP_OP_ACTIMER_ACCUM
+
+=item MPP_OP_ACTIMER_ACCUM_ALL_MODULES
+
+=back
+
+The Actimer operations deal with the per-thread timers the library uses
+to track worker threads.  The register and unregister operations make
+threads eligible for communications. It should be assumed that there
+is non-trivial overhead for the registration commands.  In the Loom
+case the control of per-worker timers is handled automatically by
+B<mpp_init_loom>. And all threads will be eligible for communications
+if B<mpp_init_loom> is called with I<all_comms>=true.
+
+With reasonable numbers of threads on a node it is recommended that
+each thread register once and never unregister.  Note that these
+features are experimental and could change based on newer versions of
+the OpenSHMEM spec.
+
+4. If called in the Loom case with B<mpp_init_loom>, the following
+thread control operations will automatically take place on every worker
+thread:
+
+ during mpp_util_init: MPP_OP_ACTIMER_INITIALIZE | MPP_OP_ACTIMER_START
+ during mpp_util_fin:  MPP_OP_ACTIMER_STOP | MPP_OP_ACTIMER_ACCUM_ALL_MODULES
+
+If I<all_comms> is true then, in addition, B<MPP_OP_THREAD_REGISTER> is
+called during mpp_util_init and B<MPP_OP_THREAD_UNREGISTER> is called
+during mpp_util_fin. In the non-Loom but multithreaded cases, users
+should make these calls to B<mpp_thread_ctl> in each worker thread.
+
+In the Loom case when C<mpp_util_summarize> is called, one of the two
+possible accumulate operations will occur, depending on the arguments
+to the summarize function.
+
+5. If the user has many threads, such that hardware resources on the
+NIC could be exhausted by trying to register all of them, then two
+options are possible:
+
+=over
+
+=item * register a subset of threads and use them for all comms
+
+=item * register and unregister workers as they perform comms
+
+=back
+
+In the latter case one should be careful that enough work is performed
+within the communications to overcome the registration overhead.
+
+6. Advanced users should contact the author if they need support for
+another threading model, or for enhancements/changes. The mpp_threading_t
+structure currently includes these scalars:
+
+  bool safe;  // true for thread-safe
+  int level;  // the desired threading level for comms
+
+It also includes the following functions, which are required for
+thread-safety:
+
+  void *create_lock(void);
+  int destroy_lock(void *);
+  int lock(void *);
+  int unlock(void *);
+  long tid(void);
+
+The first pair create and destroy locks. The second pair perform lock
+and unlock operations. The last returns a non-negative long int which
+is a unique id for a thread; this function is only used by the
+B<mprint> class of functions. See <F<mpp_utilV4_pthread.h>> as an
+example of how these functions are implemented for Pthreads.
+
+The remaining structure members are functions and arguments to support
+automatic initialization and finalization of per-worker timers and
+communications. To date these are only used by B<mpp_init_loom>:
+
+  int (*worker_ctl)(ulong);
+  ulong worker_init;
+  ulong worker_accum;
+  ulong worker_accum_all_modules;
+  ulong worker_fin;
+
+7. The value returned by B<mpp_tid> (if valid, i.e., nonnegative) is
+only unique within that PE, not across all PEs in the parallel job.
+
+=head1 EXAMPLES
+
+1. Sample setup for Loom:
+
+ #include <mpp_utilV4.h>
+ // get loom-related functions
+ #include <mpp_utilV4_loom.h>
+
+ int main (int argc, char *argv[])
+
+ {
+   loom_create(0, 0);
+
+   argc = mpp_util_init(argc, argv, mpp_init_loom(MPP_THREAD_MULTIPLE, true));
+
+   if (loom_warp_size() > 1)
+     mprint(0, 0, "number of threads on this PE is %d\n", loom_warp_size());
+   mprint(MY_PROC, 0, "hello[%s]  %s\n", __func__, mpp_hostname());
+
+   // ...
+
+   int ret = mpp_util_fin();
+   loom_destroy(LOOM_CLEANUP);
+   exit(ret);
+ }
+
+These approaches for application tear-down should work equally well:
+
+ // alternative #1
+ // worker timers will be accumulated by the destroy+cleanup
+ loom_destroy(LOOM_CLEANUP);
+ mpp_util_end();
+
+ // alternative #2
+ // worker timers should automatically be accumulated in mpp_summarize()
+ mpp_util_end();
+
+2. Sample setup for Pthreads:
+
+ #include <mpp_utilV4.h>
+ // get pthread-related functions
+ #include <mpp_utilV4_pthread.h>
+
+ int main (int argc, char *argv[])
+
+ {
+   argc = mpp_util_init(argc, argv, mpp_init_pthread(MPP_THREAD_DEFAULT));
+   // now spawn threads
+   // ...
+   // all worker threads (NOT the primary) should immediately call:
+   mpp_thread_ctl(MPP_OP_ACTIMER_INITIALIZE | MPP_OP_ACTIMER_START);
+
+   // all worker threads which will communicate should also call:
+   mpp_thread_ctl(MPP_THREAD_REGISTER);
+   // done with setup...
+
+
+   // For tear-down users can (optionally) unregister each worker thread by:
+   mpp_thread_ctl(MPP_THREAD_UNREGISTER);  // call on each worker
+
+   // In order to get accurate timings from mpp_summarize each worker thread must
+   // either: (1) exit before the call to mpp_util_end or mpp_util_fin,
+   // or (2) explicitly stop and aggregate worker timers by:
+   mpp_thread_ctl(MPP_OP_ACTIMER_STOP | MPP_OP_ACTIMER_ACCUM_ALL_MODULES);  // call on each worker
+
+   mpp_util_end();
+ }
+
+3. Sample setup without threads:
+
+ #include <mpp_utilV4.h>
+ // get pthread-related functions
+ #include <mpp_utilV4_pthread.h>
+
+ int main (int argc, char *argv[])
+
+ {
+   argc = mpp_util_init(argc, argv, mpp_init_null(0));
+   // ...
+
+   mpp_util_end();
+ }
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_comm(3)|mpp4_comm>,
+L<mpp4_init(3)|mpp4_init>,
+L<mpp4_report(3)|mpp4_report>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

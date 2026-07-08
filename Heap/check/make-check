@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+
+import sys, re, os, string
+
+# options
+timeout = 60
+
+# generate.py check-pi
+(path, target) = os.path.split(sys.argv[1])
+exe            = target[6:]
+
+# get stdin stdout stderr io command-line from file
+name    = [ b'stdin', b'stdout', b'stderr', b'argv' ]
+value   = dict([ (i, b'') for i in name])
+
+with open(os.path.join(path, exe + '.c'), 'rb') as io:
+  pg = b''.join(io.readlines())
+  m  = re.compile(b'/[*]{2}<file\n(.*?)[*]{2}/', re.DOTALL).search(pg)
+
+  if m:
+    files  = m.group(1).split()
+    name  += files
+
+  for term in name:
+    m = re.compile(b'/[*]{2}<' + term + b'\n(.*?)[*]{2}/', re.DOTALL).search(pg)
+    if m:
+      value[term] = m.group(1)
+
+for term in name:
+  with open('__' + exe + '.' + str(term,'utf-8'), 'wb') as io:
+    io.write(value[term])
+
+value['argv'] = value['argv'].strip() if 'argv' in value else ''
+
+# Run valgrind test?
+if len(sys.argv) == 3 and sys.argv[2] == 'valgrind':
+  use_valgrind = True
+else:
+  use_valgrind = False;
+
+# The generated script takes a single argument that it appends to the names
+# of the temporary files it uses, to keep concurrent tests from colliding.
+
+c0 = string.Template("""#!/usr/bin/env python3
+
+import os
+import sys
+import re
+import subprocess
+import select
+import datetime
+
+sys.stdout.write('CHECK> running timed test $name\\n')
+n       = '-' + sys.argv[1]
+command = './$name $argv < __$name.stdin >| __$name.stdout' + n + ' 2>| __$name.stderr' + n
+start   = datetime.datetime.now()
+P       = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE)
+
+if 'VERBOSE' in os.environ:
+ print(command)
+
+while(P.poll() is None):
+ select.select([], [], [], 1)
+ now = datetime.datetime.now()
+ if (now - start).seconds > $seconds:
+  P.kill()
+  P.wait()
+if not os.WIFEXITED(P.returncode) or os.WEXITSTATUS(P.returncode) != 0:
+ sys.stdout.write('ERROR> non-zero return value %d\\n' % P.returncode)
+ sys.exit(1)
+
+for tag in ('.stdout', '.stderr'):
+ with open('__$name' + tag) as c:
+  with open('__$name' + tag + n) as x:
+   w = ''.join(c.readlines())
+   z = ''.join(x.readlines())
+   if z != w:
+    sys.stdout.write("ERROR> '%s' != '%s'\\n" % ('__$name' + tag, '__$name' + tag + n))
+    sys.exit(1)
+""")
+
+c1 = string.Template("""
+sys.stdout.write('CHECK> running valgrind test $name\\n')
+
+e       = re.compile(r'ERROR SUMMARY: ([0-9]+) errors')
+l       = re.compile(r'lost: ([0-9,]+)')
+command = '''valgrind --leak-check=full ./$name $argv < __$name.stdin 2>&1 | grep -E "ERROR| lost:"'''
+P       = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE)
+
+if 'VERBOSE' in os.environ:
+ print(command)
+
+error = 0
+lost  = 0
+
+for line in P.stdout:
+ line = str(line,'utf-8')
+ m = e.search(line)
+ if m:
+  error = int(m.group(1))
+ else:
+  m = l.search(line)
+  if m:
+   v = m.group(1).replace(',', '')
+   lost += int(v)
+
+P.wait()
+
+if error > 0 or lost > 0:
+ sys.stdout.write('ERROR> error = %u  lost = %u\\n' % (error, lost))
+ sys.exit(1)
+else:
+ sys.exit(0)
+""")
+
+# Write out the templates
+s = open(target, 'w')
+s.write(c0.substitute(name=exe, argv=str(value[b'argv'], 'utf-8').strip(), seconds=timeout))
+if use_valgrind:
+    s.write(c1.substitute(name=exe, argv=str(value[b'argv'], 'utf-8').strip()))
+s.close()
+
+os.chmod(target, 0o750)

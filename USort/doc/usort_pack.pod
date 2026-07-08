@@ -1,0 +1,65 @@
+=pod
+
+=head1 NAME
+
+usort_pack, usort_unpack - change stride of an array of odd-sized items
+
+=head1 SYNOPSIS
+
+  #include <usort.h>
+
+  void usort_pack(int64_t n_items, size_t s_item, uint64_t* source,
+                  void* target);
+  void usort_unpack(int64_t n_items, size_t s_item, void* source,
+                    uint64_t* target);
+
+=head1 DESCRIPTION
+
+These utility functions are provided by the L<usort(7)|usort> library to
+switch between two representations of an array of I<n_items> odd-sized
+items, where "odd-sized" means that the size I<s_item> is not a multiple of
+8 bytes.  In the "packed" representation, each item occupies I<s_item>
+bytes with no space in between.  In the "unpacked" representation, each
+item is padded out (with zeros, in the case of B<usort_unpack()>) to fill
+S<ceil(I<s_item> / 8)> eight-byte words.
+
+The effect of B<usort_pack()> is equivalent to the following code, but
+usually much faster when I<s_item> is small:
+
+  size_t s_words = (s_item + 7) >> 3;
+  for (int64_t i = 0; i < n_items; i++)
+    memcpy((uint8_t*)target + i * s_item, source + i * s_words, s_item);
+
+The effect of B<usort_unpack()> is equivalent to the following code, but
+usually much faster when I<s_item> is small:
+
+  size_t s_words = (s_item + 7) >> 3;
+  memset(target, 0, n_items * (s_words << 3));
+  for (int64_t i = 0; i < n_items; i++)
+    memcpy(target + i * s_words, (uint8_t*)source + i * s_item, s_item);
+
+The I<source> and I<target> arrays must not overlap.  If they do, the
+results are undefined.
+
+If I<n_items> is not positive or I<s_item> is zero, then these functions do
+nothing.
+
+=head1 ERRORS
+
+None.
+
+=head1 NOTES
+
+The L<usort(7)|usort> library uses these functions internally when
+dealing with odd-sized items, and in particular when sorting with
+the C<USORT_COMPRESS> option.  It exposes them in case applications
+find them helpful.
+
+It is legal to call B<usort_pack()> or B<usort_unpack()> when I<s_item> is
+divisible by 8, but in that case they degenerate to a single C<memcpy()>.
+
+=head1 SEE ALSO
+
+L<usort_create(3)|usort_create>, L<usort(7)|usort>
+
+=cut

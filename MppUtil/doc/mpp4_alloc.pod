@@ -1,0 +1,136 @@
+=pod
+
+=head1 NAME
+
+mpp_alloc, mpp_alloc_align, mpp_calloc, mpp_realloc, mpp_free, mpp_ptr -
+symmetric memory allocation
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ void *mpp_alloc       (size_t sz);
+ void *mpp_alloc_align (size_t sz, size_t align_minimum, size_t align_requested);
+ void *mpp_calloc      (size_t count, size_t sz);
+ void *mpp_realloc     (void *addr, size_t sz);
+ void  mpp_free        (void *addr);
+ void *mpp_ptr         (const void *target_addr, int target_pe);
+
+=head1 DESCRIPTION
+
+SHMEM requires the use of symmetric objects for communication.  This
+can be accomplished in one of two ways:
+
+=over
+
+=item * use of static memory - suitable for small to medium allocations
+
+=item * shmem_malloc - a special allocator for symmetric heap
+
+=back
+
+All of these routines except B<mpp_ptr> are collectives.
+They map to the SHMEM calls C<shmem_malloc>, C<shmem_align>,
+C<shmem_calloc> (see note 2 below), C<shmem_realloc>, and C<shmem_free>, respectively.
+When compiled for MPI or single-node use, they simply
+map to C<malloc>, C<posix_memalign>, C<calloc>, C<realloc>, and C<free>.
+The I<sz> argument refers to the number of bytes request B<per PE>.
+
+For B<mpp_alloc_align> the user can set a minimum alignment amount,
+I<align_minimum>, and a requested amount, I<align_requested>.  If the
+minimum is given as 0 then a default amount, currently 64 bytes,
+will be used.
+
+The B<mpp_ptr> routine attempts to return a standard, local pointer to
+the symmetric memory referenced by I<target_addr> on the PE given by
+I<target_pe>. This function maps to the SHMEM call C<shmem_ptr()> and returns
+non-C<NULL> in these two cases:
+
+=over
+
+=item 1.
+
+On machines with global load/store
+
+=item 2.
+
+When the platform supports local node optimizations, and the
+calling PE and I<target_pe> are on the same node
+
+=back
+
+=head1 RETURN VALUES
+
+All the allocation calls return a pointer to the requested symmetric
+allocation. These routines are collectives, so every PE either gets
+back a symmetric virtual address or gets back C<NULL>.
+
+B<mpp_free> is void.
+
+B<mpp_ptr> returns a valid local pointer or else C<NULL>.
+
+=head1 NOTES
+
+1. Because of the challenges associated with a multi-PE symmetric
+allocator, it is recommended to use the static approach for small to
+medium sized symmetric objects (e.g. KB and small number of MBs).  The
+symmetric heap allocators should be used for larger allocations (MBs
+to GBs).
+
+2. C<shmem_calloc> was not part of the specification prior to OpenSHMEM
+1.4, so with earlier versions the library does C<shmem_malloc>
+plus a C<memset> call.
+
+3. Due to limitations in OpenSHMEM V1.x, these allocators can only be
+called in the global context, i.e. MPP_COMM_WORLD.  Eliminating this
+restriction is a goal for OpenSHMEM V2.  For now users must set up
+symmetric allocations prior to changing communicators.
+
+4. It is an error to call one of these allocators with a different number
+of bytes across PEs.  The library does not attempt to catch this error,
+so it is likely to lead to undefined behavior.
+
+5. Like all mpp_utilV4 collectives, these routines are not
+thread-safe. It is the user's responsibility to ensure that only a
+single thread per PE is in a collective routine at any given time.
+
+=head1 EXAMPLES
+
+A small program that allocates an element on the symmetric heap,
+places the calling PE ID (MY_PROC) in it, and then prints it.
+
+  #include <mpp_utilV4.h>
+
+  int main (int argc, char *argv[])
+  {
+    argc = mpp_util_init(argc, argv, mpp_init_null(0));  // no threading
+
+    size_t memory_size = sizeof(int);
+    int *allocated_memory;
+
+    // Allocate memory on the symmetric heap
+    allocated_memory = (int*)mpp_alloc(memory_size);
+    // Populate with PE number
+    allocated_memory[0] = MY_PROC;
+    mpp_barrier(0);
+
+    // Print PE number and the value in that PE's array
+    mprint(MY_PROC, 0, "value of element from PE %ld is %d \n", MY_PROC, allocated_memory[0]);
+
+    // Free memory on the symmetric heap
+    mpp_free(allocated_memory);
+
+    // waits for all PEs, then tears down mpp mode and exits
+    mpp_util_end();
+  }
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_comm(3)|mpp4_comm>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

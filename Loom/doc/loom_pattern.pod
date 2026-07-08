@@ -1,0 +1,217 @@
+=pod
+
+=head1 NAME
+
+loom_begin_pattern, loom_end_pattern - reorganize threads in a serial warp
+
+=head1 SYNOPSIS
+
+  #include <loom.h>
+
+  void loom_begin_pattern(uint64_t options);
+  void loom_end_pattern(void);
+
+=head1 DESCRIPTION
+
+These loom functions can be called only from a serial task.  They operate
+on its stack of thread I<patterns>: B<loom_begin_pattern()> pushes a new
+pattern onto the stack, and B<loom_end_pattern()> pops the top pattern off
+the stack.  The top pattern on the stack determines the organization of the
+threads in the warp.  The pattern stack of a serial task initially contains
+a pattern determined by the options used when the task was enqueued by
+L<loom_enqueue_serial|loom_enqueue> or created by
+L<loom_create|loom_create>.  This initial pattern cannot be removed from
+the stack.
+
+Before changing the pattern, both B<loom_begin_pattern()> and
+B<loom_end_pattern()> perform the C<loom_wait()> operation to drain the
+subtask queue.  This behavior ensures that the pattern in effect when a
+subtask is enqueued is also the pattern in effect when the subtask is
+launched.
+
+=head2 Teams
+
+A pattern partitions the threads in the warp into teams for the purpose of
+launching subtasks.  When a warp of I<n> threads is organized into teams of
+I<t> threads each, the number of teams is the greatest integer in
+I<n>/I<t>; any excess threads do not participate in executing subtasks.
+The teams are chosen to be maximally coherent with respect to the hardware,
+to the extent that loom understands it.  Each subsequent subtask is
+executed by an integral number of teams.  If the number of threads in the
+subtask is not divisible by I<t>, then some of the threads in one of the
+participating teams become idle while that subtask is executing, and are
+not available to execute other subtasks.
+
+When a warp is organized into teams, the threads in each team have
+consecutive thread IDs.  Furthermore, when a team is assigned to a task,
+the new thread IDs chosen for the threads in that team are consecutive and
+appear in the same order as their old thread IDs.  In other words, the
+thread IDs change by adding or subtracting a value that is constant within
+that team.  Using these features, a loom user with some knowledge of the
+hardware configuration can control the affinity between tasks and
+hardware units, as discussed in the EXAMPLES below.
+
+=head2 Core Depth
+
+Changing the pattern may also change the number of active hyperthreads per
+core.  Each warp has a I<depth>, which represents the expected number of
+hyperthreads per core.  It is either a positive integer or undefined.  The
+depth of the root warp is defined only if loom understands the number of
+available hyperthreads per core (determined by hardware and job launch
+parameters) and the total number of loom threads is divisible by the number
+of cores available to the job.  In this case, the depth of the root warp is
+the number of loom threads per available core.  The depth of a subwarp is
+defined only if the depth of its parent warp is defined.  If so, it
+defaults to the depth of its parent warp at the time that subwarp was
+created.  This default depth can be overridden by an option provided to the
+L<loom_enqueue|loom_enqueue> function that originated the subwarp.  In any
+case, if the intended depth of the subwarp does not divide the number of
+threads in the subwarp, then the depth of the subwarp is undefined.
+
+If the initial pattern for a serial warp defines a depth I<d>, then each
+pattern for the warp has a depth that divides I<d>.  By changing the
+current pattern, both B<loom_begin_pattern()> and B<loom_end_pattern()> can
+change the depth of the warp.  Doing so changes the number of active
+threads in proportion to the depth, which changes the values subsequently
+returned by C<loom_warp_size()> and C<loom_threads_per_core()>.  If loom
+has bound threads to cores, then when it changes the depth, it attempts
+to make the number of active threads per core equal to the depth.
+
+When the current depth of the warp is less than the initial depth, some
+threads become idle.  Loom attempts to put such threads to sleep so that
+they consume minimal resources.  They can be reawakened when the pattern
+changes to a pattern with a greater depth, and they are always reawakened
+when the warp dissolves (that is, when the serial task is complete).  They
+B<cannot> be reawakened merely by launching a subtask with a greater depth:
+in that case the depth request is ignored.  Instead, the pattern must be
+changed before launching the subtask.
+
+=head1 OPTIONS
+
+The function B<loom_begin_pattern()> accepts a bitwise OR of the following
+options.  Each option is implemented as a macro with one nonnegative
+integer argument.
+
+=over
+
+=item C<LOOM_CORE_DEPTH>(I<d>)
+
+Arranges that at most I<d> threads per core will be available for executing
+tasks.  If this option is omitted or I<d> is zero, then all threads
+originally in the warp are reinstated.
+
+=item C<LOOM_TEAM_SIZE>(I<t>)
+
+Forms the threads into teams of size I<t>.  If this option is omitted or
+I<t> is zero, then the team size becomes 1.
+
+=back
+
+=head1 ERRORS
+
+It is an error to call B<loom_begin_pattern()> with a depth that does not
+divide the initial depth of the current warp, or with a team size greater
+than the number of threads in the warp (after the new depth is accounted
+for).  It is an error to call B<loom_end_pattern()> when the pattern stack
+contains only the initial pattern, or to call either
+B<loom_begin_pattern()> or B<loom_end_pattern()> from a non-serial task.
+Errors are handled by simply ignoring the offending call or option, but a
+message may be printed to standard error.
+
+=head1 EXAMPLES
+
+The main purpose of patterns is to control affinity between tasks and
+hardware units.  In particular, given some knowledge of the hardware, one
+can maintain the invariant that hardware units correspond to blocks of
+consecutive loom thread IDs.
+
+=over
+
+=item *
+
+At the root warp (see L<loom_create()|loom_create> and its relatives), this
+property can be achieved by setting the environment variable
+C<LOOM_LOCALITY_SET>.  It should also "just work" without any environment
+variables if the number of threads equals the number of hardware units at
+some level.
+
+=item *
+
+C<Loom_Split()> gives you control over which threads end up in which
+subwarps.  If the subwarps are compatible with hardware units, then the
+invariant is maintained, because the threads in each subwarp are given IDs
+that are in the same order as those threads' IDs in the parent warp.
+
+=item *
+
+C<Loom_Begin_Serial()> doesn't change thread IDs, so it doesn't break the
+invariant.
+
+=item *
+
+By setting up teams of appropriate sizes, one can arrange for enqueued
+tasks to preserve the invariant, as long as the hardware has enough symmetry.
+
+=back
+
+The following examples illustrate how to control the affinity of enqueued
+tasks.  We suppose that the host has 2 sockets, each with 16 cores and 2
+processing units (hyperthreads) per core, and the root warp has 64 threads
+bound in the standard way, with one thread per processing unit.
+
+=over
+
+=item 1.
+
+If we set the team size to 32 (via C<loom_create()>, C<loom_create_spmd()>,
+C<loom_begin_pattern()>, or C<Loom_Split()>) and enqueue two 32-thread
+tasks, then each task will end up on a socket.  Furthermore, within each
+task, the threads with IDs 0 and 1 will be on the same core, the threads
+with IDs 2 and 3 will be on another core, etc.
+
+=item 2.
+
+If we set the team size to 2 and enqueue a bunch of 2-thread tasks, then
+each task will end up on the pair of hyperthreads belonging to a single
+core.
+
+=item 3.
+
+Suppose we want to enqueue some 4-thread tasks.  If we set the team size to
+2, then each task will occupy 2 cores, which might be on different sockets.
+But if we set the team size to 4, then each task will be executed by a pair
+of cores on the same socket.
+
+=back
+
+This scheme can break down if the hardware, or the portion of it given to
+the process, is not symmetric.  For instance, if the two sockets have
+different numbers of cores, then example 1 doesn't work, although example 2
+continues to work.
+
+=head1 NOTES
+
+It is not an error for a serial task to terminate with more than just the
+initial pattern on its pattern stack.  It is good practice, however, for
+every code module that calls B<loom_begin_pattern()> to remove the pattern
+with B<loom_end_pattern()> before relinquishing control.
+
+=head1 SEE ALSO
+
+L<Loom_Begin_Serial(3)|loom_begin_serial>,
+L<loom_create(3)|loom_create>,
+L<loom_enqueue_serial(3)|loom_enqueue>,
+L<loom_enqueue_parallel(3)|loom_enqueue>,
+L<loom_enqueue_tangled(3)|loom_enqueue>,
+L<Loom_Split(3)|loom_split>,
+L<loom(7)|loom>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

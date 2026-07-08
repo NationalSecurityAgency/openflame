@@ -1,0 +1,119 @@
+=pod
+
+=head1 NAME
+
+convey_pull, convey_apull, convey_epull - try to retrieve an incoming item
+
+=head1 SYNOPSIS
+
+  #include <convey.h>
+
+  int   convey_pull(convey_t* c, void* item, int64_t* from);
+  void* convey_apull(convey_t* c, int64_t* from);
+  int   convey_epull(convey_t* c, convey_item_t* result);
+
+=head1 DESCRIPTION
+
+These functions attempt to obtain an item that was sent through the
+conveyor to the calling process, and optionally learn which process sent
+it.  They are always legal to call if the conveyor state is not 'dormant'
+-- that is, a communication session has been initiated by C<convey_begin()>
+and not yet terminated by C<convey_reset()> -- except that
+B<convey_epull()> also requires that the conveyor be elastic.
+
+If B<convey_pull()> succeeds, then it copies the incoming item into
+*I<item>, writes the index of the source PE into *I<from> unless I<from> is
+C<NULL>, and returns C<convey_OK>.  If it cannot provide an item, it does
+not change *I<item> or *I<from>, and it returns C<convey_FAIL>.
+
+The function B<convey_apull()> is very similar to B<convey_pull()>, but
+instead of copying the incoming item, it returns a pointer to it, which may
+be faster.  The pointer is aligned as determined by the most recent call to
+C<convey_begin()>.  The pointer remains valid until the next successful
+pull or unpull operation on the conveyor; after that, the content of
+the item may change.  If C<convey_apull()> fails for any reason, it
+returns C<NULL> and does not change *I<from>.
+
+The function B<convey_epull()> is used to retrieve an item from an
+elastic conveyor.  On success, it fills in the C<convey_item_t> structure
+*I<result>, which is defined thus:
+
+  struct convey_item {
+    size_t bytes;    // number of bytes in the pulled item 
+    void* data;      // aligned pointer to the pulled item
+    int64_t from;    // index of the PE that pushed it
+  };
+
+On failure, it does not change *I<result>.
+
+Either B<convey_pull()> or B<convey_apull()> may be called on an elastic
+conveyor, but they will fail if an item is available to be pulled and its
+size is not the current value of C<convey_item_size()>, namely the
+I<item_bytes> most recently given to C<convey_begin()>.
+
+
+=head1 RETURN VALUE
+
+Both B<convey_pull()> and B<convey_epull()> return C<convey_OK> (positive)
+on success, a negative value if the function was misused or an internal
+error occurred, and otherwise C<convey_FAIL> (zero).  If B<convey_apull()>
+succeeds, it returns a non-C<NULL> pointer to an item, and otherwise it
+returns C<NULL>.
+
+The return value of C<convey_FAIL> from B<convey_pull()> or
+B<convey_epull()>, and the return value of C<NULL> from B<convey_apull()>,
+does not necessarily imply that no items are available to pull.  The only
+correct way to ascertain that is to observe a return value of
+C<convey_DONE> from C<convey_advance()>.
+
+=head1 ERRORS
+
+At present the constants that define negative return values are not
+exposed, but one can call C<convey_error_string()> to convert an error code
+to a string for printing.  The error conditions that B<convey_pull()> and
+B<convey_epull()> can report include:
+
+=over
+
+=item *
+
+The given conveyor is C<NULL>
+
+=item *
+
+The conveyor is in the wrong state ('dormant')
+
+=item *
+
+The conveyor is not elastic but B<convey_epull()> was called
+
+=item *
+
+B<convey_pull()> was called on an elastic conveyor and the next available
+item does not have the default size
+
+=item *
+
+An internal communication operation failed
+
+=back
+
+=head1 SEE ALSO
+
+L<convey_advance(3)|convey_advance>,
+L<convey_begin(3)|convey_begin>,
+L<convey_error_string(3)|convey_error_string>,
+L<convey_item_size(3)|convey_parameter>,
+L<convey_reset(3)|convey_reset>,
+L<convey_unpull(3)|convey_unpull>,
+L<conveyors(7)|conveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

@@ -1,0 +1,151 @@
+=pod
+
+=head1 NAME
+
+mpp_accum_long, mpp_accum_double, mpp_accum_longdouble,
+mpp_max_long, mpp_max_double, mpp_max_longdouble,
+mpp_min_long, mpp_min_double, mpp_min_longdouble,
+mpp_xor_long, mpp_or_long, mpp_and_long,
+mpp_equal_long, mpp_long_is_equal,
+mpp_accumv_long, mpp_accumv_double, mpp_accumv_longdouble,
+mpp_maxv_long, mpp_maxv_double, mpp_maxv_longdouble,
+mpp_minv_long, mpp_minv_double, mpp_minv_longdouble,
+mpp_xorv_long, mpp_orv_long, mpp_andv_long,
+mpp_equalv_long - scalar and vector reductions across PEs
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ // Scalar Reductions:
+ long        mpp_accum_long       (long val);
+ double      mpp_accum_double     (double val);
+ long double mpp_accum_longdouble (long double val);
+ long        mpp_max_long         (long val);
+ double      mpp_max_double       (double val);
+ long double mpp_max_longdouble   (long double val);
+ long        mpp_min_long         (long val);
+ double      mpp_min_double       (double val);
+ long double mpp_min_longdouble   (long double val);
+ long        mpp_xor_long         (long val);
+ long        mpp_or_long          (long val);
+ long        mpp_and_long         (long val);
+ bool        mpp_equal_long       (long val);
+ bool        mpp_long_is_equal    (long val);  // deprecated
+
+ // Vector Reductions:
+ int         mpp_accumv_long       (long *dst, long *src, size_t count);
+ int         mpp_accumv_double     (double *dst, double *src, size_t count);
+ int         mpp_accumv_longdouble (long double *dst, long double *src, size_t count);
+ int         mpp_maxv_long         (long *dst, long *src, size_t count);
+ int         mpp_maxv_double       (double *dst, double *src, size_t count);
+ int         mpp_maxv_longdouble   (long double *dst, long double *src, size_t count);
+ int         mpp_minv_long         (long *dst, long *src, size_t count);
+ int         mpp_minv_double       (double *dst, double *src, size_t count);
+ int         mpp_minv_longdouble   (long double *dst, long double *src, size_t count);
+ int         mpp_xorv_long         (long *dst, long *src, size_t count);
+ int         mpp_orv_long          (long *dst, long *src, size_t count);
+ int         mpp_andv_long         (long *dst, long *src, size_t count);
+ bool        mpp_equalv_long       (bool *dst, long *src, size_t count);
+
+=head1 DESCRIPTION
+
+These routines perform either scalar or vector reductions across PEs.
+The scalar reductions all take a scalar value and return the scalar
+representing the reduced value to all PEs.  The vector versions take a
+symmetric data object as a I<src> and return the reduced vector in the
+symmetric data object I<dst>.
+
+The B<accum/accumv> functions return the element-wise sum (+=) of the
+given type.
+
+The B<max/maxv> functions return the element-wise maxima of the given type.
+
+The B<min/minv> functions return the element-wise minima of the given type.
+
+The B<xor/xorv> functions return the element-wise xor (^=) of the long
+integers.
+
+The B<or/orv> functions return the element-wise or (|=) of the long
+integers.
+
+The B<and/andv> functions return the element-wise and (&=) of the long
+integers.
+
+The B<equal/equalv> functions check for element-wise equality of items.
+They are different from the other functions in that the I<dst> output
+array is optional and need not be symmetric. If I<dst> is non-NULL
+then upon return it contains I<count> bools which are true or false
+according to whether or not the corresponding items are equal
+or not equal.
+
+B<mpp_long_is_equal> is a deprecated name for B<mpp_equal_long>.
+
+=head1 RETURN VALUES
+
+The scalar routines all return the reduced scalar value as described
+above. Nearly all the vector reductions return 0. The exceptions are
+B<mpp_equal_long> and B<mpp_equalv_long>, which return true if every
+element-wise comparison returns true, and otherwise return false.
+
+=head1 ERRORS
+
+For all the reduction routines that operate on floating-point data, it is a
+fatal error for any source value to be a NaN.  The mpp4 reduction function
+scans the I<src> array to look for NaNs, and if any is found, the NaN is
+reported and the application is terminated via C<mpp_exit>. This check
+avoids the undefined behavior that the underlying SHMEM or MPI reduction
+function would otherwise exhibit.
+
+=head1 NOTES
+
+For the vector reductions it is allowable for I<dst> to equal
+I<src>. It is an error, however, for the two arrays to be overlapping
+but offset. Similarly it is an error if I<dst> and I<src> are
+identical on some, but not all of the PEs. Such errors are not caught;
+they result in undefined behavior.
+
+All these reduction routines are synchronizing: internally they call
+C<mpp_barrier> one or more times.
+
+When run in uniprocessor mode, these reductions all behave as if the
+calling PE is the only active PE.
+
+Like all mpp_utilV4 collectives, these routines are not
+thread-safe. It is the user's responsibility to ensure that only a
+single thread per PE is in a collective routine at any given time.
+
+As of 2023, MPICH does not support reductions on long doubles. So
+in the MPI case (if using MPICH) the reductions on long doubles
+may abort.
+
+=head1 EXAMPLES
+
+  int64_t n_err = 0;
+
+  if (0 == MY_PROC) {
+    // PE 0 does a bunch of setup and checking...
+    if (<problem x>) n_err++;
+    if (<problem y>) n_err++;
+    if (<problem z>) n_err++;
+    // etc.
+  }
+  n_err = mpp_accum_long(n_err);
+
+  if (n_err > 0) {
+    mprint(0, 0, "%ld fatal errors in setup!\n", n_err);
+    mpp_exit(1);
+  }
+
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_comm(3)|mpp4_comm>,
+L<mpp4_alloc(3)|mpp4_alloc>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

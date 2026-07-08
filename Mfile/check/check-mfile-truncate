@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+
+import subprocess
+import os
+
+def execute(command):
+    P = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    P.wait()
+    return (P.returncode, P.stdout.readlines(), P.stderr.readlines())
+
+def check(path):
+    
+    """
+    >>> check('grow')
+    (0, [b'count: 0\\n', b'count: 1024\\n'], [b'ERROR> mfile_truncate: ftruncate failed: Invalid argument\\n'])
+
+    >>> check('grow')
+    (0, [b'count: 1024\\n', b'count: 1024\\n'], [b'ERROR> mfile_truncate: ftruncate failed: Invalid argument\\n'])
+    """
+
+    return execute('./mfile-truncate ' + path)
+
+if __name__ == "__main__":
+    import doctest
+
+    os.remove('grow') if os.path.exists('grow') else None
+ 
+    with open('grow', 'w') as io:
+        io.close()
+
+    doctest.testmod(raise_on_error=True)
+
+    os.remove('grow')
+

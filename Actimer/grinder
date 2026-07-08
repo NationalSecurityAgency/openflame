@@ -1,0 +1,8 @@
+#!/bin/sh
+
+# The grinder will only be used for egregious felonies,
+# like littering, or <strike>profanity</strike> race conditions.
+for prog in tester standalone threadless ; do
+  valgrind --quiet --leak-check=full --error-exitcode=1 ./$prog || exit
+  valgrind --tool=helgrind --quiet --error-exitcode=1 ./$prog || exit
+done

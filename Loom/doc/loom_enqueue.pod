@@ -1,0 +1,221 @@
+=pod
+
+=head1 NAME
+
+loom_enqueue_parallel, loom_enqueue_serial, loom_enqueue_tangled, loom_ravel,
+loom_enqueue_parallel_with_affinity - enqueue a task for execution
+
+=head1 SYNOPSIS
+
+  #include <loom.h>
+  
+  void loom_enqueue_parallel(int n_threads, void (*Parallel)(void*),
+                             void* arg, uint64_t options);
+  void loom_enqueue_serial(int n_threads, void* (*serial)(void*),
+                           void* arg, uint64_t options);
+  void loom_enqueue_tangled(int n_threads, void* (*tangled)(void*),
+                            void* arg, uint64_t options);
+  void loom_ravel(void* (*tangled)(void*), void* arg, uint64_t options);
+
+  void loom_enqueue_parallel_with_affinity(int n_threads,
+    void (*Parallel)(void*), void* arg, uint64_t options, uint64_t cpu_mask[]);
+
+=head1 DESCRIPTION
+
+These functions tell loom to perform a given task when the required
+number of threads becomes available.  This number is 1 for
+B<loom_ravel()>, and otherwise I<n_threads>.  The task data
+consist of a function pointer and an argument I<arg> of type C<void*>;
+when the task is launched, the function is called (by one or more
+threads) with the given argument.
+
+The five functions differ in the type of task that will be launched and
+whether a subwarp will be created to execute it.
+
+=over
+
+=item *
+
+B<loom_enqueue_parallel()> and B<loom_enqueue_parallel_with_affinity()>
+prepare a parallel task that will execute in a new parallel subwarp of the
+current warp.  Every thread in the new warp will call I<Parallel>() with
+the same argument I<arg>.
+
+=item *
+
+B<loom_enqueue_serial()> prepares a serial task that will execute in a
+new serial subwarp of the current warp.  One thread in the new warp
+will call I<serial>() with argument I<arg>.
+
+=item *
+
+B<loom_enqueue_tangled()> prepares an entangled task that will execute in a
+new tangled subwarp of the current warp.  One thread in the new warp will
+call I<tangled>() with argument I<arg>.
+
+=item *
+
+B<loom_ravel()> cannot be called from a serial warp.  It prepares an
+entangled task of one thread which will execute in the current warp (after
+temporarily converting it from parallel to tangled, if the current warp is
+parallel).  This thread will call I<tangled>() with argument I<arg>.
+
+=back
+
+When the function I<serial>() or I<tangled>() returns, its return
+value of type C<void*> will automatically be posted to the result queue of
+the task that called B<loom_enqueue_serial()>, B<loom_enqueue_tangled()>,
+or B<loom_ravel()>.
+
+=head2 Affinity
+
+The additional feature of B<loom_enqueue_parallel_with_affinity()> is that,
+during execution of the parallel task, the threads that execute the task
+are temporarily rebound, if possible, to processing units in accordance
+with the I<cpu_mask>.  The I<cpu_mask> is first intersected (via bitwise
+AND) with the process affinity mask, whose length and content can be
+obtained from L<loom_get_affinity()|loom_affinity>.  The interpretation of
+I<cpu_mask> depends on the the options C<LOOM_CPU_SET> and
+C<LOOM_LOCALITY_SET> as described in the documentation of
+C<loom_get_affinity()>.
+
+If the options include C<LOOM_ENTIRE_SET>, then each thread is granted
+affinity to the entire set of processing units given by I<cpu_mask>, and
+can potentially migrate around within this set.  Otherwise the following
+rules apply.
+
+If the population count I<pop> of I<cpu_mask> equals I<n_threads>, then the
+rebinding is simple: the thread whose new thread ID is I<k> is bound to the
+I<k>th processing unit in the mask, reading from the lowest-numbered unit
+to the highest.  Otherwise, let I<gcd> be the greatest common divisor of
+I<pop> and I<n_threads>.  The threads are divided into groups of size
+I<n_threads>/I<gcd> by thread ID, and the available processing units are
+divided into groups of size I<pop>/I<gcd> by number (physical or logical).
+The threads in each group have consecutive thread IDs, and the processing
+units in each group are consecutive within the I<cpu_mask>.  Then, for each
+I<k> from 0 to I<gcd>-1, every thread in the I<k>th group of threads is
+bound to the I<k>th group of processing units.  For example, if
+I<n_threads> is 4 but the population count of I<cpu_mask> is 2, then the
+threads of IDs 0 and 1 are bound to the lower-numbered unit in the mask,
+and the threads of IDs 2 and 3 are bound to the higher-numbered unit in the
+mask.
+
+=head1 OPTIONS
+
+The I<options> argument is the bitwise OR of zero or more of the following
+values.  For B<loom_enqueue_parallel_with_affinity()>, the I<options> must
+contain either C<LOOM_CPU_SET> or C<LOOM_LOCALITY_SET> but not both.  Some
+of the other available options are constructed by macros with one
+nonnegative integer argument.
+
+=over
+
+=item C<LOOM_CORE_DEPTH>(I<d>)
+
+This option is recognized by the three B<loom_enqueue> functions.  It
+spreads out the threads used to execute the enqueued task, if possible, so
+that the number of threads per core is at most I<d>.  Any other
+hyperthreads running on the cores used by the task will be put to sleep
+while the task is executing.  The argument I<d> must divide the current
+depth of the current warp, or else this option is ignored.  For details on
+depth, see L<loom_begin_pattern()|loom_pattern>.
+
+=item C<LOOM_CPU_SET>
+
+This option is recognized only by B<loom_enqueue_parallel_with_affinity()>.
+It indicates that I<cpu_mask> uses "physical" CPU numbers as defined by the
+operating system.
+
+=item C<LOOM_ENTIRE_SET>
+
+This option is recognized only by B<loom_enqueue_parallel_with_affinity()>.
+It causes all threads in the task to have affinity with the full set of
+processing units given by I<cpu_mask>.
+
+=item C<LOOM_FREE>
+
+Causes loom to call C<free()> on I<arg> when the enqueued task is
+complete.
+
+=item C<LOOM_LOCALITY_SET>
+
+This option is recognized only by B<loom_enqueue_parallel_with_affinity()>.
+It indicates that I<cpu_mask> uses "logical" CPU numbers in which each
+hardware unit corresponds to a contiguous interval of CPU numbers.
+
+=item C<LOOM_LOG2_QUEUE_LIMIT(n)>
+
+This option is available to B<loom_ravel()>.  If given, then
+B<loom_ravel()> uses I<2^n> as a limit on number of tasks in the task queue.
+If adding the given task to the queue could cause it to exceed this limit,
+the current thread helps with tasks on the queue until there are fewer
+tasks than the limit.  Only then does B<loom_ravel()> enqueue the given
+task and return.
+
+=item C<LOOM_TEAM_SIZE>(I<t>)
+
+This option is recognized by B<loom_enqueue_serial()> and
+B<loom_enqueue_parallel()>.  It forms the threads executing the task into
+teams of size I<t>, which becomes relevant only when the task launches
+subtasks.  If this option is omitted or I<t> is zero, then the team size
+becomes 1.  For details on teams, see L<loom_begin_pattern()|loom_pattern>.
+
+=back
+
+=head1 ERRORS
+
+If I<n_threads> is greater than the number of threads in the current warp,
+namely C<loom_warp_size()>, then the subtask can never be launched.  Rather
+than deadlock, loom aborts the program with an error message.
+
+If the C<LOOM_CORE_DEPTH> option cannot be honored, perhaps because the
+requested depth times the number of available cores exceeds I<n_threads>,
+or if the C<LOOM_TEAM_SIZE> option has an argument greater than
+I<n_threads>, then the option is ignored, but an error message may be
+printed to standard error.
+
+In a call to B<loom_enqueue_parallel_with_affinity()>, if the given
+I<cpu_mask> contains no processing units that are available to the process,
+or if affinity cannot be determined, then I<cpu_mask> is ignored and the
+function proceeds as if B<loom_enqueue_parallel()> had been called.  An
+error message may be printed to standard error.
+
+=head1 NOTES
+
+When preparing to launch many single-threaded tasks, one may wonder whether
+to use B<loom_ravel()> within a tangled warp or B<loom_enqueue_serial()>
+within a serial warp.  Usually, a tangled warp is appropriate when the
+subtasks will enqueue unpredictable numbers of their own single-thread
+subtasks, and load balancing is desirable among subtasks and their
+descendants.  This situation can arise naturally in a backtracking search.
+Using entangled tasks allows all the threads in the warp to share the work
+of processing subtasks, whereas if a task is launched in its own 1-thread
+warp, all its subtasks must use that same thread.
+
+If the subtasks to be launched are all leaf tasks with no subtasks of their
+own, then serial subtasks are recommended, as loom is likely to be
+optimized for this case.
+
+There are no versions of B<loom_enqueue_serial()> or
+B<loom_enqueue_tangled()> that control affinity.  To obtain this behavior,
+use B<loom_enqueue_parallel_with_affinity()> to launch a parallel task that
+then enqueues and executes the desired serial or tangled task.
+
+=head1 SEE ALSO
+
+L<loom_begin_pattern(3)|loom_pattern>,
+L<loom_enqueue_parallel_with_affinity(3)|loom_affinity>,
+L<loom_get_result(3)|loom_get_result>,
+L<loom_poll_result(3)|loom_get_result>,
+L<loom_post_result(3)|loom_post_result>,
+L<loom(7)|loom>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

@@ -1,0 +1,49 @@
+% Copyright (c) 2024, Institute for Defense Analyses.
+% 730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+% 
+% This material may be reproduced by or for the US Government
+% pursuant to all applicable FAR and DFARS clauses.
+
+% Preamble for the full loom manual in LaTeX
+
+\documentclass[12pt]{article}
+\usepackage{makeidx}
+\font\nicer=cmb10 at 12pt
+
+% Modify the format in some ways:
+\catcode`\@=11
+
+% use underscore char in cmtt fonts
+\def\f@cmtt{cmtt}
+\DeclareTextCommandDefault{\textunderscore}{%
+  \leavevmode\ifx\f@family\f@cmtt\char95
+  \else\kern.06em\lower.06em\vbox{\hrule width 0.3em}\fi}
+
+% use \large italic for subsubsection headings
+\renewcommand{\subsubsection}{\@startsection{subsubsection}{3}{\z@}%
+                                     {-3.25ex\@plus -1ex \@minus -.2ex}%
+                                     {1.5ex \@plus .2ex}%
+                                     {\normalfont\large\itshape}}
+
+% allow line-breaking in description labels
+\renewcommand*\descriptionlabel[1]{\hspace\labelsep \normalfont\bfseries
+  \parbox{0.98\hsize}{\hangafter=1 \hangindent=2\leftmargin #1}}
+
+% Done modifying the format
+\catcode`\@=12
+
+\makeindex
+
+\title{Loom: A Multithreading Framework}
+\author{(part of OPENFLAME)}
+\date{\today}
+
+\begin{document}
+\let\textbf=\texttt  % change bold function names into typewriter font
+\let\textsf=\textrm  % conceal hyperlinks
+%\def\textbf#1{{\nicer #1}}
+
+\maketitle
+\clearpage
+\tableofcontents
+

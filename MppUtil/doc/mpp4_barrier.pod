@@ -1,0 +1,239 @@
+=pod
+
+=head1 NAME
+
+mpp_barrier, mpp_quiet, mpp_fence,
+mpp_barrier_fuzz_init, mpp_barrier_fuzz_start, mpp_barrier_fuzz_stop -
+synchronize processes and force completion of remote operations
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ int   mpp_barrier (bool debug_hint);
+ void  mpp_quiet   (void);
+ void  mpp_fence   (void);
+
+=head2 Advanced Features
+
+ int   mpp_barrier_fuzz_init(int mode, double delay_usecs, double delay_prob,
+                             uint64_t seed);
+ void  mpp_barrier_fuzz_start(void);
+ void  mpp_barrier_fuzz_stop(void);
+
+=head1 DESCRIPTION
+
+These functions perform various types of synchronization in parallel
+programs.  B<mpp_barrier> blocks until all PEs in the current
+communicator have entered the barrier. And no PE returns from
+mpp_barrier until all remote memory operations have completed.
+
+Unlike B<mpp_barrier>, B<mpp_quiet> and B<mpp_fence> are not collective
+operations and do not involve a communicator.  B<mpp_quiet> blocks until
+all remote operations initiated by the calling PE (e.g. C<mpp_put>) have
+completed.  B<mpp_fence> is like a memory barrier, but for remote
+operations.  So an B<mpp_fence> guarantees that all remote operations
+initiated by this PE before the call complete prior to any subsequent
+remote operations to the same remote PE.
+
+=head2 Debug Mode
+
+The I<debug_hint> (if true) is a hint to mpp_utilV4 that all PEs
+should not only synchronize, but that they should be at the same
+location in the same source file (C<__FILE__> and C<__LINE__>).
+Under normal operation this hint has no effect.  But when run in debug
+mode the library will (with extra work) check that these values match
+whenever I<debug_hint> is true.  If a mismatch is seen then debug info
+regarding the location(s) of mismatched PEs will be reported to standard
+output and then the program will exit.  See L</EXAMPLES> for details on
+symmetric vs. asymmetric barriers.
+
+Debug mode can be selected by either of these methods:
+
+=over
+
+=item 1.
+
+setting the environment variable C<MPP_DEBUG> to a non-zero value
+
+=item 2.
+
+adding "-mpp_debug <value>" or "--mpp_debug <value>" to your command line
+
+=back
+
+Note that the debug feature now has two different types of checks:
+
+=over
+
+=item *
+
+The check for textually aligned barriers as noted above.
+
+=item *
+
+Checking of arguments in collectives for consistency, e.g. same
+root PE for broadcasts, same allocation amount for C<mpp_alloc>, symmetric
+pointers for OpenSHMEM, etc.
+
+=back
+
+The default behavior, if the low bit is set (0x1), is to check both
+barriers and other collectives. However, these can also be selected
+independently as shown in the table below.
+
+ value   behavior
+ -----   --------
+ 0x1     check both barriers and collectives
+ 0x2     check barriers
+ 0x4     check non-barrier collectives
+ 0x8     generate corefile on error
+
+=head2 Fuzzing Mode (Advanced)
+
+The fuzzing mode is intended to help the user locate areas in their
+code that should be covered by a barrier, but the barrier is missing or
+misplaced. A standard example would be code like this:
+
+  int *dst = malloc(N);
+  int *Src = mpp_alloc(N);
+  mpp_barrier(1);  // Note: should be _after_ memset
+  memset(Src, <some PE-specific value>, N);
+  /* other code, but no barriers */
+  mpp_get(dst, Src, N, <some remote PE>)
+
+In this code all PEs are doing gets into their local C<dst> buffer from
+the remote C<Src> buffer.  But the issue is that the memset of C<Src> on the
+remote PE might not be complete by the time the C<mpp_get> is
+initiated. The corrected code is:
+
+  int *dst = malloc(N);
+  int *Src = mpp_alloc(N);
+  memset(Src, <some PE-specific value>, N);
+  mpp_barrier(1);  // Note: must be _after_ memset
+  /* other code */
+  mpp_get(dst, Src, N, <some remote PE>)
+
+Our approach to discover problems like this, by actively causing such
+races to happen, is to randomly delay exiting from the existing barriers
+in the code. Note that this will just encourage such race conditions
+(if they exist) to happen; it won't actively identify them. It is up
+to the user's code to detect that a race or data corruption has taken place.
+
+One can enable the run-time barrier fuzzing by one of these mechanims:
+
+=over
+
+=item 1.
+
+setting the environment variable B<MPP_BARRIER_FUZZ>
+
+=item 2.
+
+calling B<mpp_barrier_fuzz_init> followed by B<mpp_barrier_fuzz_start>
+
+=back
+
+Just setting B<MPP_BARRIER_FUZZ>, or calling the init function with
+all-zero arguments, will enable fuzzing with these default values:
+
+=over
+
+=item *
+
+I<delay_usecs> is 50.0
+
+=item *
+
+I<delay_prob> is 0.5
+
+=item *
+
+I<seed> is the value of the environment variable C<SLURM_JOB_ID> if
+present, and otherwise set by C<mpp_get_seed()>
+
+=back
+
+The PRNG used is initialized by the combination of a 64-bit I<seed> and
+C<MY_PROC>, so each PE will have its own sequence of random values.  So
+the overall effect is, for each barrier in the code: (1) PEs will
+decide to delay exit randomly, based on I<delay_prob>; (2) the amount
+of the delay is I<delay_usecs> microseconds. The delay is
+implemented by calling C<mpp_nanosleep>.
+
+To use non-default arguments one can either call the init function
+directly, or one can pass arguments via the environment variable
+with this syntax:
+
+=over
+
+=item * B<MPP_BARRIER_FUZZ> == [mode:][usecs[,wait_prob[,seed]]]
+
+=back
+
+Only I<mode> 0 is currently used; we include I<mode> to allow for
+future extensibility.
+
+If using the functions to enable fuzzing, the user must call
+B<mpp_barrier_fuzz_init> once, with identical arguments (except for I<seed>)
+on all PEs. Then B<mpp_barrier_fuzz_start> should be called at least once. If
+desired fuzzing can be stopped and restarted any number of times using
+the stop and start calls. While not technically collective calls, all
+three functions were designed to be called at the same time with
+the same parameters on an PEs.
+
+=head1 RETURN VALUES
+
+B<mpp_barrier> always returns 0 with OpenSHMEM.  With MPI it returns
+whatever C<MPI_Barrier> returns. B<mpp_barrier_fuzz_init> returns 0 on
+success and a negative value on failure. The other functions are all
+void.
+
+=head1 NOTES
+
+Like all mpp_utilV4 collectives, B<mpp_barrier> is not
+thread-safe. It is the user's responsibility to ensure that only a
+single thread per PE is in a collective routine at any given time.
+
+Most users need only use B<mpp_barrier> in their codes; B<mpp_quiet> and
+B<mpp_fence> are more specialized.  One should not assume B<mpp_fence> is
+cheap, as some implementations will do a full quiet.
+
+For the null/uniprocessor case, all these calls become no-ops.
+
+=head1 EXAMPLES
+
+Asymmetric barriers (B<not recommended>):
+
+ if (0 == MY_PROC) {
+   // do some extra setup
+   mpp_barrier(0);
+ }
+ else {
+   // others wait for PE0
+   mpp_barrier(0);
+ }
+
+Symmetric barriers (B<recommended>):
+
+ if (0 == MY_PROC) {
+   // do some extra setup
+ }
+
+ mpp_barrier(1);  // symmetric barrier
+
+Deadlock is less likely to occur if symmetric barriers are used.  When
+deadlock is encountered, the debug option of B<mpp_barrier> can often
+locate the problem automatically.  But that option is only available
+for symmetric barriers.
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_comm(3)|mpp4_comm>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

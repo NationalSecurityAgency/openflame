@@ -1,0 +1,116 @@
+=pod
+
+=head1 NAME
+
+convey_new_elastic, convey_new_etensor - construct a conveyor for variable-sized items
+
+=head1 SYNOPSIS
+
+  #include <convey.h>
+
+  convey_t* convey_new_elastic(size_t item_bound, size_t max_bytes,
+                               size_t n_local, const convey_alc8r_t* alloc,
+                               uint64_t options);
+  convey_t* convey_new_etensor(size_t buffer_bytes, size_t monster_bytes,
+                               int order, size_t n_local, size_t n_buffers,
+                               const convey_alc8r_t* alloc, uint64_t options);
+
+
+=head1 DESCRIPTION
+
+The collective function B<convey_new_elastic()> builds a conveyor for
+many-to-many communication of variable-sized items among processes.  If the
+conveyor library was built on C<mpp_utilV4>, then the set of processes
+involved is determined by the current C<mpp_utilV4> communicator.
+Otherwise all processes in the parallel program are involved
+(C<SHMEM_TEAM_WORLD> or C<MPI_COMM_WORLD>).
+
+The limit on item size, in bytes, is given by the argument I<item_bound>.
+This limit can be much larger than the typical buffer size for conveyors
+(which is at most twenty KB), because elastic conveyors have a special
+mechanism for transmitting "monster" items -- those that are too large
+to fit in a standard buffer.  This mechanism requires a few buffers of size
+I<item_bound> on each process.
+
+As a generic constructor, B<convey_new_elastic()> tries to maximize
+conveyor performance subject to the given limit I<max_bytes> on the number
+of bytes per process used internally by the conveyor.  If no available
+conveyor is compatible with this limit, then it builds a conveyor that uses
+as little memory as possible.  Setting I<max_bytes> to C<SIZE_MAX> removes
+the limit; this value is generally recommended, as efficient conveyors tend
+to use little memory anyway.
+
+The arguments I<n_local>, I<alloc>, and I<options> have the same meanings
+as in L<convey_new()|convey_new>.  B<convey_new_elastic()> recognizes the
+environment variables C<CONVEY_BUFFER_SIZE> and C<CONVEY_NLOCAL>, but
+not C<CONVEY_BULKSYNC>, as there are currently no synchronous
+elastic conveyors.
+
+The collective function B<convey_new_etensor()> is similar to
+B<convey_new_elastic()> but offers more control over the configuration of
+the conveyor.  The argument I<buffer_bytes> sets the size of the internal
+buffers used to transmit small (non-monster) items, while I<monster_bytes>
+is equivalent to I<item_bound>.  The value I<order> determines the number
+of "hops" that each small item makes; it must be 1, 2 or 3.  At most one of
+the hops will be non-local, while the others take place within processor
+groups of size I<n_local>.  Finally, I<n_buffers> sets the number of
+outgoing buffers and the number of incoming buffers on each internal
+point-to-point communication link.  It must be a power of two.
+
+
+=head1 OPTIONS
+
+The argument I<options> can be the bitwise OR of any set of the options
+recognized by L<convey_new()|convey_new>.
+
+=head1 RETURN VALUE
+
+If successful, B<convey_new_elastic()> or B<convey_new_etensor()> returns a
+pointer to an opaque C<convey_t> object.  On failure, it returns C<NULL>.
+It is possible for some processes to return C<NULL> while others return
+non-C<NULL> pointers.
+
+=head1 ERRORS
+
+If process 0 observes a failure, it will print an error message to standard
+output unless the C<convey_opt_QUIET> option was given.  For a list of
+typical error conditions, see L<convey_new()|convey_new>.
+
+=head1 NOTES
+
+If the item size will be constant within each communication session, and
+not overly large, then a conveyor produced by C<convey_new()> or
+C<convey_new_tensor()> will be more efficient.
+
+The choice of I<n_local> can have a significant effect on the performance
+of 2-hop and 3-hop conveyors, and often must be tuned by experiment.  On
+systems with dual-socket nodes, the most common choices are the number of
+processes per socket and the number of processes per node.  The lesser
+value is usually better unless the number of nodes in the job is very large
+or the number of processes per node is very small.  On recent systems with
+64 or more cores per socket, setting I<n_local> to half the number of
+processes per socket can be even better.
+
+The usual choice for I<n_buffers> is 2.  Occasionally a value of 4 yields
+slightly better performance.  If memory pressure is extreme, a value of 1
+would save memory at the cost of performance.
+
+
+=head1 SEE ALSO
+
+L<convey_begin(3)|convey_begin>,
+L<convey_free(3)|convey_free>,
+L<convey_new(3)|convey_new>,
+L<convey_new_tensor(3)|convey_new>,
+L<convey_reset(3)|convey_reset>,
+L<conveyors(7)|conveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

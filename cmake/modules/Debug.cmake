@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.26.3)
+
+function(debug)
+  foreach(var IN LISTS ARGN)
+    if(DEFINED "${var}")
+      message(DEBUG "${var}=${${var}}")
+    else()
+      message(DEBUG "${var}=<unset>")
+    endif()
+  endforeach()
+endfunction()

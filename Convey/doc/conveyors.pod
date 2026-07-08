@@ -1,0 +1,437 @@
+=pod
+
+=head1 NAME
+
+conveyors - an efficient mechanism for massively parallel communication
+
+
+=head1 DESCRIPTION
+
+Conveyors are parallel objects that provide efficient, scalable mechanisms
+for all-to-all communication.  The amount of data flowing between each pair
+of processes is not fixed and may be small, or it may be large enough that
+the data cannot all be stored in buffers simultaneously.  Each process
+"pushes" items of data that it wishes to send, "pulls" items that it
+receives, and repeatedly "advances" the conveyor to ensure forward progress.
+These operations must be interleaved in a way that conforms with a
+L<contract|/"The Contract"> between the conveyor and its client processes.
+Briefly stated, every participating process must continue to advance the
+conveyor and pull items, and must eventually inform the conveyor that
+it has no more items to push.
+
+By a "parallel object" we mean an object (in an abstract sense; this is C,
+not C++) that spans multiple processes and some of whose operations
+(methods) are collective in nature.  If the underlying model of parallel
+programming supports a notion of "teams" or "communicators", then the set
+of processes involved in a conveyor can be a subset of the processes in
+the parallel program; otherwise all processes must participate.
+
+Conveyors can be built upon several different programming models, including
+SHMEM, MPI, and UPC.  The programming model does not affect the conveyor API.
+
+
+=head1 EXAMPLES
+
+To create a conveyor, call one of the B<convey_new> constructors.  A
+standard conveyor for fixed-sized items can be obtained thus:
+
+    convey_t* c = convey_new(SIZE_MAX, 0, NULL, 0);
+
+It should be reasonably efficient in terms of both memory usage and
+communication throughput.
+
+Once you have a conveyor, you can set up a "session" to transmit items of
+a particular type.  A conveyor deals with blobs of bytes; it performs no
+serialization or deserialization.  So its notion of a datatype is just a
+size and an alignment.  If you have a datatype to transmit such as
+C<packet_t>, then in C11 you would start a conveyor session thus:
+
+    convey_begin(c, sizeof(packet_t), alignof(packet_t));
+
+assuming you had said C<< #include <stdalign.h> >>.  If you are writing C99,
+then you can safely write instead
+
+    convey_begin(c, sizeof(packet_t), 0);
+
+The B<convey_begin()> operation, like B<convey_new>, is collective: all
+the processes must call it concurrently.
+
+Now you need to write a loop to transmit data.
+
+=head2 Messages Without Replies
+
+Suppose for simplicity that each process knows that it wants to send I<n>
+items, where I<n> is a local variable.  Then you can write a conveyor loop
+of the following form.
+
+    packet_t p;
+    int64_t i = 0, pe;
+    while (convey_advance(c, i == n)) {
+        for (; i < n; i++) {
+            p = (packet_t) { ... };  // construct ith packet
+            pe = ...;                // decide where to send it
+            if (! convey_push(c, &p, &pe))
+                break;
+        }
+
+        while (convey_pull(c, &p, &pe)) {
+            // handle incoming packet p, sent by pe
+        }
+    }
+
+The B<advance>, B<push>, and B<pull> operations must be interleaved, and
+there are many ways to do this, but the pattern above is common.  The
+argument C<i == n> tells B<convey_advance()> whether this process has
+finished pushing its items.  Note that for conveyor operations, a return
+value of 0 means "failure" or "stop", while a positive return value means
+"success" or "continue".
+
+Finally, the session must be terminated by performing a collective
+operation: either B<reset>, which preserves the conveyor for reuse in
+future sessions, or B<free>, which destroys it, or both.
+
+    convey_reset(c);
+    // ...and then sooner or later...
+    convey_free(c);
+
+=head2 Queries With Replies
+
+If some or all messages will trigger a response from the remote process,
+then you need to use two conveyors: one for queries and one for replies.
+Multiplexing queries and replies onto a single conveyor is not compatible
+with the defined conveyor behavior and could lead to deadlock.
+Fortunately, conveyors are inexpensive to create and use.  (Alternatively,
+you could use the I<biconveyor> interface if the sizes of queries and
+replies are fixed.)
+
+Assuming that you have created two conveyors I<q> and I<r>, and have
+defined datatypes C<query_t> and C<reply_t>, then your query/reply loop may
+look like this:
+
+    convey_begin(q, sizeof(query_t), alignof(query_t));
+    convey_begin(r, sizeof(reply_t), alignof(reply_t));
+
+    query_t query;
+    reply_t reply;
+    int64_t i = 0, pe;
+
+    while (convey_advance(r, !convey_advance(q, i == n))) {
+        for (; i < n; i++) {
+            query = (query_t) { ... };  // construct ith query
+            pe = ...;                   // decide where to send it
+            if (! convey_push(q, &query, &pe))
+                break;
+        }
+
+        while (convey_pull(q, &query, &pe)) {
+            reply = (reply_t) { ... };  // construct reply
+            if (! convey_push(r, &reply, pe)) {
+                convey_unpull(q);
+                break;
+            }
+        }
+
+        while (convey_pull(r, &reply, NULL)) {
+            // handle the reply
+        }
+    }
+
+    convey_reset(r);
+    convey_reset(q);
+
+In this situation, the B<convey_unpull()> operation is used to "put back" a
+query whose reply cannot yet be sent.  Only the most recently pulled item
+can be unpulled.  When pulling a reply, you can pass C<NULL> as the third
+argument of B<convey_pull()> to indicate that you do not care which process
+sent the reply.  Finally, note that replies can arrive in any order.  Thus,
+in code of this type, the query and reply structures normally include some
+sort of "token" or sequence number that is copied from the query to the
+reply and that the receiver of the reply can use to identify the
+corresponding query.  Biconveyors remove the need for such tokens; they
+deliver replies in the order of the corresponding queries.
+
+=head2 Alternative Idiom
+
+Often it is desirable to separate the code that handles messages from the
+code that sends messages, particularly if both operations are complex.
+To achieve this separation, you must usually encapsulate the information
+needed to handle messages in some structure, say of type C<context_t>,
+which may include the conveyor or conveyors involved.  You can then write
+the following kind of code, illustrated here for messages without replies.
+
+    int absorb_messages(context_t* ctx, bool done) {
+        packet_t p;
+        int64_t from;
+        while (convey_pull(ctx->conveyor, &p, &from)) {
+            // handle incoming packet p
+        }
+        return convey_advance(ctx->conveyor, done);
+    }
+
+    // to send messages:
+    context_t _ctx = { ... };
+    convey_begin(_ctx.conveyor, sizeof(packet_t), alignof(packet_t));
+
+    for (int i = 0; i < n; i++) {
+        packet_t p = { ... };  // construct ith packet
+        int64_t pe = ....;     // decide where to send it
+        while (! convey_push(_ctx.conveyor, &p, pe))
+            absorb_messages(&_ctx, false);
+    }
+    while (absorb_messages(&_ctx, true))
+        ;
+
+    convey_reset(_ctx.conveyor);
+
+
+=head1 NOTES
+
+This section records some of the technical details of the conveyor API.
+
+=head2 Operations
+
+A conveyor, once created, has seven core operations: B<begin>, B<push>,
+B<pull>, B<unpull>, B<advance>, B<reset>, and B<free>.  Of these, B<begin>,
+B<reset>, and B<free> are collective, and calls to B<advance> may be
+collective as well, depending on the conveyor and its state.  The other
+operations are local.
+
+The B<push>, B<pull>, and B<unpull> operations can succeed or fail, and
+their success or failure can be observed from their return values.  Which
+operations a process has done, and their return values, determine the local
+state of the conveyor.  The local state, in turn, determines which core
+operations are legal.  An illegal operation always fails; it moves no data
+and has no effect on the state of the conveyor.  It does not crash unless
+the creator of the conveyor has requested this behavior, but it
+may have side effects such as printing an error message.
+
+=head2 States and Transitions
+
+A conveyor has a local state on each participating process.  The
+state is always one of the following five values.
+
+=over
+
+=item C<dormant>
+
+The legal operations are B<begin>, B<reset> (which does nothing), and
+B<free>.  The B<begin> operation causes a transition to the 'working'
+state.
+
+=item C<working>
+
+The legal operations are B<push>, B<pull>, B<unpull>, and B<advance>.  If
+B<advance> is given the argument C<true>, which means that this process
+will push no more items before the next B<reset>, then the state
+transitions to 'endgame', 'cleanup', or 'complete' according to whether the
+return value of B<advance> is C<convey_OK>, C<convey_NEAR>, or
+C<convey_DONE>.  Otherwise B<advance> returns C<convey_OK> and the state
+does not change.
+
+=item C<endgame>
+
+The legal operations are B<pull>, B<unpull>, and B<advance> (with argument
+C<true>).  If B<advance> returns C<convey_NEAR> or C<convey_DONE>, the
+state changes to 'cleanup' or 'complete' respectively; otherwise it does
+not change.
+
+=item C<cleanup>
+
+The legal operations are B<pull>, B<unpull>, and B<advance> (with
+argument C<true>).  If B<advance> returns C<convey_DONE>, the state changes
+to 'complete'; otherwise it does not change.
+
+=item C<complete>
+
+The only illegal operations are B<push> and B<begin>.  The B<pull> and
+B<unpull> operations are legal but they fail, and B<advance> returns
+C<convey_DONE>.  The C<reset> operation changes the state to 'dormant', and
+B<free> destroys the conveyor.
+
+=back
+
+=head2 The Contract
+
+To specify the contract between a conveyor and its client, we need the
+notion of B<unpull> and B<pull> operations "matching" each other.  On a
+given process, imagine matching up each successful B<pull> with the most
+recent preceding unmatched successful B<unpull>, as if successful B<unpull>
+and B<pull> operations were left and right parentheses, respectively.
+(This relationship is not the most obvious one.  An unpull does not match
+with the previous pull that it reverts; rather it matches with the
+following pull that "repulls" the unpulled item.)
+
+The client of a conveyor promises that each process will obey the following rules:
+
+=over
+
+=item *
+
+It will never call B<begin> or B<reset> or B<free> when it is illegal,
+or in a non-collective way.
+
+=item *
+
+If the conveyor state is neither 'dormant' nor 'complete', then the
+client will eventually attempt a B<pull> at a time when there is no
+unmatched B<unpull>.  (If this B<pull> succeeds, it will be unmatched.)
+
+=item *
+
+If the conveyor state is neither 'dormant' nor 'complete', then the
+client will eventually call B<advance> with argument C<true>.
+
+=back
+
+Provided that the client upholds its part of the bargain, the conveyor
+promises:
+
+=over
+
+=item *
+
+If the conveyor is in state 'working', then repeated attempts to B<push> an
+item, interleaved with B<advance> operations, will eventually lead to
+success.
+
+=item *
+
+Every item that is successfully pushed is eventually delivered to exactly
+one unmatched B<pull> operation on the desired destination process, prior
+to the next B<reset> or B<free>.  Conversely, when a B<pull> succeeds, the
+item it delivers is an item that was pushed to that process after the most
+recent B<begin>.
+
+=item *
+
+If the immediately preceding operation on a process was a B<pull>,
+then B<unpull> succeeds.
+
+=item *
+
+Every item restored by a successful B<unpull> is eventually delivered
+to exactly one subsequent matched B<pull>, prior to the next B<reset>
+or B<free>.
+
+=item *
+
+If the conveyor is in state 'complete' or 'cleanup' on any process, then on
+no process is it in state 'working'.  If the state is 'dormant' on any
+process, then it is 'dormant' on every process.
+
+=item *
+
+One of the following two properties hold:
+
+=over
+
+=item *
+
+Every call to B<advance> is nonblocking.
+
+=item *
+
+If the conveyor is in state 'complete' or 'cleanup' on any process,
+then it is in state 'complete' or 'cleanup' on every process.  In this case,
+B<advance> is nonblocking.  Otherwise, the conveyor is in state 'working' or
+'endgame' on every process, and B<advance> synchronizes all the processes.
+
+=back
+
+=back
+
+The conveyor API does not currently promise anything about thread-safety.
+As of version 0.7, it also no longer promises to maintain the ordering of
+items that travel between each pair of processes.  (This guarantee was not
+being used by any known application.)  The ordering guarantee can be
+restored via the C<convey_opt_ORDERED> option, but someday this option
+might incur a performance cost.
+
+=head2 Additional Features
+
+Conveyors offer a few standard features not mentioned above, including
+statistics gathering and some options for error handling.  In addition,
+conveyors support three optional features that are important in some
+applications:
+
+=over
+
+=item B<Variable-Sized Items>
+
+An I<elastic> conveyor that can handle arbitrary item sizes (up to a given
+bound) can be created with B<convey_new_elastic()>.  Items are then pushed
+using B<convey_epush()> and pulled using B<convey_epull()>.
+
+=item B<Steady Progress>
+
+A standard conveyor does not flush its partially filled buffers until the
+application signals that it has finished pushing items (by passing C<true>
+to B<convey_advance()>). But a conveyor can be constructed with the option
+B<convey_opt_PROGRESS>; in which case, it does not require this signal to
+guarantee forward progress.
+
+=item B<Compression>
+
+Some types of conveyors (but not elastic conveyors) support an
+optional compression mechanism that squeezes out constant bits or bytes
+from transmitted items. An application can request this behavior using the
+constructor option B<convey_opt_COMPRESS>.  Whether it gains performance
+will depend on the amount of redundancy in the items and on the ratio of
+available compute cycles to communication bandwidth.
+
+=back
+
+
+=head1 ENVIRONMENT VARIABLES
+
+Some conveyor constructors recognize the following environment variables.
+
+=over
+
+=item B<CONVEY_BUFFER_SIZE>
+
+Sets the size of each internal message buffer, in bytes, if not
+overridden by the I<capacity> argument to C<convey_new_simple()>
+or C<convey_new_etensor()>.
+
+=item B<CONVEY_BULKSYNC>
+
+If set to a nonzero value, tells C<convey_new()> to prefer bulk synchronous
+(aka simple) conveyors to asynchronous (aka tensor) conveyors.
+
+=item B<CONVEY_NLOCAL>
+
+Sets the size of each local group of processes (in case the I<n_local>
+argument to the constructor is zero).
+
+=back
+
+
+=head1 SEE ALSO
+
+L<convey_advance(3)|convey_advance>,
+L<convey_begin(3)|convey_begin>,
+L<convey_error_string(3)|convey_error_string>,
+L<convey_features(3)|convey_features>,
+L<convey_free(3)|convey_free>,
+L<convey_new(3)|convey_new>,
+L<convey_new_elastic(3)|convey_new_elastic>,
+L<convey_parameter(3)|convey_parameter>,
+L<convey_pull(3)|convey_pull>,
+L<convey_push(3)|convey_push>,
+L<convey_reset(3)|convey_reset>,
+L<convey_set_codec(3)|convey_set_codec>,
+L<convey_statistic(3)|convey_statistic>,
+L<convey_unpull(3)|convey_unpull>,
+L<biconveyors(7)|biconveyors>
+
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

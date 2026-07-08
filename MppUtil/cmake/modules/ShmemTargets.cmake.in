@@ -1,0 +1,61 @@
+#----------------------------------------------------------------
+# Manually created CMake target import file
+#----------------------------------------------------------------
+cmake_minimum_required(VERSION 3.26.3)
+
+# Commands may need to know the format version.
+set(CMAKE_IMPORT_FILE_VERSION 1)
+
+# Protect against multiple inclusion, which would fail when already imported targets are added once more.                                                                                                            
+set(_targetsDefined)
+set(_targetsNotDefined)
+set(_expectedTargets)
+foreach(_expectedTarget Shmem::shmem)
+  list(APPEND _expectedTargets ${_expectedTarget})
+  if(NOT TARGET ${_expectedTarget})
+    list(APPEND _targetsNotDefined ${_expectedTarget})
+  endif()
+  if(TARGET ${_expectedTarget})
+    list(APPEND _targetsDefined ${_expectedTarget})
+  endif()
+endforeach()
+if("${_targetsDefined}" STREQUAL "${_expectedTargets}")
+  unset(_targetsDefined)
+  unset(_targetsNotDefined)
+  unset(_expectedTargets)
+  set(CMAKE_IMPORT_FILE_VERSION)
+  cmake_policy(POP)
+  return()
+endif()
+if(NOT "${_targetsDefined}" STREQUAL "")
+  message(FATAL_ERROR "Some (but not all) targets in this export set were already defined.\nTargets Defined: ${_targetsDefined}\nTargets not yet defined: ${_targetsNotDefined}\n")
+endif()
+unset(_targetsDefined)
+unset(_targetsNotDefined)
+unset(_expectedTargets)
+
+# Create imported target Shmem::shmem
+add_library(Shmem::shmem INTERFACE IMPORTED GLOBAL)
+
+set(SHMEM_COMPILE_DEFINITIONS "@SHMEM_COMPILE_DEFINITIONS@")
+set(SHMEM_COMPILE_FEATURES    "@SHMEM_COMPILE_FEATURES@")
+set(SHMEM_COMPILE_OPTIONS     "@SHMEM_COMPILE_OPTIONS@")
+set(SHMEM_INCLUDE_DIRECTORIES "@SHMEM_INCLUDE_DIRECTORIES@")
+set(SHMEM_LINK_DIRECTORIES    "@SHMEM_LINK_DIRECTORIES@")
+set(SHMEM_LINK_LIBRARIES      "@SHMEM_LINK_LIBRARIES@")
+set(SHMEM_LINK_OPTIONS        "@SHMEM_LINK_OPTIONS@")
+
+foreach(prop IN ITEMS
+    COMPILE_DEFINITIONS
+    COMPILE_FEATURES
+    COMPILE_OPTIONS
+    INCLUDE_DIRECTORIES
+    LINK_DIRECTORIES
+    LINK_LIBRARIES
+    LINK_OPTIONS)
+  if(SHMEM_${prop})
+    set_target_properties(Shmem::shmem PROPERTIES INTERFACE_${prop} "${SHMEM_${prop}}")
+  endif()
+endforeach()
+
+set(CMAKE_IMPORT_FILE_VERSION)

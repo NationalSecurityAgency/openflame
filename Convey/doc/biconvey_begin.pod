@@ -1,0 +1,84 @@
+=pod
+
+=head1 NAME
+
+biconvey_begin - start a communication session using a biconveyor
+
+=head1 SYNOPSIS
+
+  #include <biconvey.h>
+
+  int biconvey_begin(biconvey_t* self, size_t query_bytes, size_t reply_bytes,
+                     void (*answer)(const void* query, void* reply, void* context),
+                     void* context);
+
+=head1 DESCRIPTION
+
+The collective function B<biconvey_begin()> prepares a biconveyor for
+pushes and pulls.  It sets the size of queries pushed by C<biconvey_push()>
+to I<query_bytes> and the size of replies pulled by C<biconvey_pull()> to
+I<reply_bytes>.  The caller of B<biconvey_begin()> supplies the function
+I<answer> that the biconveyor will call to obtain the reply to each query,
+along with an arbitrary I<context> that the biconveyor will pass to
+I<answer>.
+
+The biconveyor I<self> must be dormant.  A biconveyor is dormant when
+first constructed, and after each call to C<biconvey_reset()>.
+
+The I<answer> function must allow its I<query> and I<reply> to have
+arbitrary alignment.  In practice, this means that it must access these
+arguments via C<memcpy()>.
+
+=head1 RETURN VALUE
+
+The return value is C<convey_OK> (positive) on success and a negative
+value on failure.
+
+=head1 ERRORS
+
+The constants that define negative return values are not exposed, but one
+can call C<convey_error_string()> to convert an error code to a string for
+printing.  The error conditions that B<biconvey_begin()> can report include:
+
+=over
+
+=item *
+
+The given biconveyor is C<NULL>
+
+=item *
+
+The biconveyor is in the wrong state: not ready for B<biconvey_begin()>
+
+=item *
+
+The current (mpp_utilV4) communicator is wrong: not the one used
+to construct the biconveyor
+
+=item *
+
+Either I<query_bytes> or I<reply_bytes> is zero
+
+=item *
+
+A memory allocation failed
+
+=back
+
+=head1 SEE ALSO
+
+L<biconvey_pull(3)|biconvey_pull>,
+L<biconvey_push(3)|biconvey_push>,
+L<biconvey_reset(3)|biconvey_reset>,
+L<convey_error_string(3)|convey_error_string>,
+L<biconveyors(7)|biconveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

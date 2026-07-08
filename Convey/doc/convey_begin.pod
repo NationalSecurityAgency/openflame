@@ -1,0 +1,95 @@
+=pod
+
+=head1 NAME
+
+convey_begin - start a communication session using a conveyor
+
+=head1 SYNOPSIS
+
+  #include <convey.h>
+
+  int convey_begin(convey_t* c, size_t item_bytes, size_t align);
+
+=head1 DESCRIPTION
+
+The collective function B<convey_begin()> takes a conveyor and begins a
+communication session.  It sets the item size for subsequent
+C<convey_push()> and C<convey_pull()> operations to I<item_bytes>, and it
+requests a certain alignment for pointers supplied by C<convey_apull()> and
+C<convey_epull()>. If I<align> is not valid (it is not a power of 2, or
+does not divide I<item_bytes>, or is larger than C<CONVEY_MAX_ALIGN>), then
+the required alignment is set to the largest power of 2, no greater than
+C<CONVEY_MAX_ALIGN>, that divides I<item_bytes>. If the conveyor was
+created with a non-NULL allocator, then the conveyor's alignment guarantee
+is only as strong as the allocator's alignment guarantee.
+
+The conveyor state must be 'dormant' on every process, and it changes to
+'working'.  B<convey_begin()> may check that the conveyor was correctly
+built, e.g., that the same parameters were supplied by every process.
+
+The communication session will be terminated by a collective call to
+either C<convey_reset()> or C<convey_free()>.
+
+=head1 RETURN VALUE
+
+The return value is C<convey_OK> (positive) on success, or negative on
+failure.
+
+=head1 ERRORS
+
+At present the constants that define negative return values are not
+exposed, but one can call C<convey_error_string()> to convert an error code
+to a string for printing.  The error conditions that B<convey_begin()>
+can report include:
+
+=over
+
+=item *
+
+The given conveyor is C<NULL>
+
+=item *
+
+The conveyor is in the wrong state: not ready for B<convey_begin()>
+
+=item *
+
+The current (mpp_utilV4) communicator is wrong: not the one used
+to construct the conveyor
+
+=item *
+
+The given item size is zero
+
+=item *
+
+A memory allocation failed
+
+=back
+
+=head1 NOTES
+
+Unless your communication session will use C<convey_apull()> or
+C<convey_epull()>, an I<align> value of 1 is appropriate.
+
+=head1 SEE ALSO
+
+L<convey_apull(3)|convey_pull>,
+L<convey_epush(3)|convey_push>,
+L<convey_error_string(3)|convey_error_string>,
+L<convey_free(3)|convey_free>,
+L<convey_pull(3)|convey_pull>,
+L<convey_push(3)|convey_push>,
+L<convey_reset(3)|convey_reset>,
+L<convey_set_codec(3)|convey_set_codec>,
+L<conveyors(7)|conveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

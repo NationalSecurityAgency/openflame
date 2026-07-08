@@ -1,0 +1,1004 @@
+#ifndef MPP_UTILV4_H
+#define MPP_UTILV4_H
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#include <fcntl.h>
+#include <limits.h>
+#include <stdbool.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <unistd.h>
+
+#if !defined(MPP_OVERRIDE_ARCH)
+
+  // Set up SHMEM/MPI defines to match how this header file was used when
+  // building libmpp_utilV4.a.
+#cmakedefine01 MPP_USE_SHMEM
+#if !MPP_USE_SHMEM
+#undef MPP_USE_SHMEM
+#endif
+
+#cmakedefine01 MPP_USE_MPI
+#if !MPP_USE_MPI
+#undef MPP_USE_MPI
+#endif
+
+#cmakedefine01 MPP_NO_MIMD
+#if !MPP_NO_MIMD
+#undef MPP_NO_MIMD
+#endif
+
+#cmakedefine01 MPP_SHMEM_LOCK
+#if !MPP_SHMEM_LOCK
+#undef MPP_SHMEM_LOCK
+#endif
+
+#cmakedefine01 MPP_SHMEM_NB
+#if !MPP_SHMEM_NB
+#undef MPP_SHMEM_NB
+#endif
+
+#endif  // End: ndef MPP_OVERRIDE_ARCH
+
+// MPP_UTIL_VERSION is an integer version number, concatenating
+// MAJOR + MINOR + 0, allowing for variances of the PATCH version
+// in compile vs. link version checks (see init.c).
+#define MPP_UTIL_VERSION  @PROJECT_VERSION_MAJOR@@PROJECT_VERSION_MINOR@0
+
+#define MPP_UTIL_STRINGIFY(X)    #X
+// allow for runtime checking of cmake package version (from CMakeList.txt)
+#define MPP_UTIL_VERSION_STRING  "@PROJECT_VERSION@"
+
+#cmakedefine MPP_UTIL_GIT_BRANCH "@MPP_UTIL_GIT_BRANCH@"
+#cmakedefine MPP_UTIL_GIT_COMMIT "@MPP_UTIL_GIT_COMMIT@"
+
+typedef unsigned long ulong;
+typedef unsigned int  uint;
+typedef unsigned char uchar;
+
+#ifdef MPP_USE_SHMEM
+
+// Note: don't include shmem.h within the extern "C" block
+//
+#ifdef __cplusplus
+}
+#endif
+
+#include <shmem.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+//
+// Note: don't include shmem.h within the extern "C" block
+
+#define MPP_MIMD 1     // implies multi-node w/communication
+#define MIMD MPP_MIMD  // old name
+
+// deal with some old names:
+// (SYNC)
+#if defined(_SHMEM_BARRIER_SYNC_SIZE)  && !defined(SHMEM_BARRIER_SYNC_SIZE)
+#define SHMEM_BARRIER_SYNC_SIZE  _SHMEM_BARRIER_SYNC_SIZE
+#endif
+#if defined(_SHMEM_REDUCE_SYNC_SIZE)   && !defined(SHMEM_REDUCE_SYNC_SIZE)
+#define SHMEM_REDUCE_SYNC_SIZE   _SHMEM_REDUCE_SYNC_SIZE
+#endif
+#if defined(_SHMEM_BCAST_SYNC_SIZE)    && !defined(SHMEM_BCAST_SYNC_SIZE)
+#define SHMEM_BCAST_SYNC_SIZE    _SHMEM_BCAST_SYNC_SIZE
+#endif
+#if defined(_SHMEM_ALLTOALL_SYNC_SIZE) && !defined(SHMEM_ALLTOALL_SYNC_SIZE)
+#define SHMEM_ALLTOALL_SYNC_SIZE _SHMEM_ALLTOALL_SYNC_SIZE
+#endif
+#if defined(_SHMEM_SYNC_VALUE) && !defined(SHMEM_SYNC_VALUE)
+#define SHMEM_SYNC_VALUE  _SHMEM_SYNC_VALUE
+#endif
+// alltoall is a Cray extension until OShmem 1.3
+#ifdef SHMEM_ALLTOALL_SYNC_SIZE
+#define MPP_ALLTOALL_SYNC_SIZE SHMEM_ALLTOALL_SYNC_SIZE
+#else
+#define MPP_ALLTOALL_SYNC_SIZE 8
+#endif
+// (REDUCE)
+#if defined(_SHMEM_REDUCE_MIN_WRKDATA_SIZE) && !defined(SHMEM_REDUCE_MIN_WRKDATA_SIZE)
+#define SHMEM_REDUCE_MIN_WRKDATA_SIZE _SHMEM_REDUCE_MIN_WRKDATA_SIZE
+#endif
+
+// the actual representation of a communicator/subset we are using
+
+typedef struct {
+  // shmem sync arrays
+  long sync_barrier [SHMEM_BARRIER_SYNC_SIZE];
+  long sync_reduce  [SHMEM_REDUCE_SYNC_SIZE ];
+  long sync_bcast   [SHMEM_BCAST_SYNC_SIZE  ];
+  long sync_alltoall[MPP_ALLTOALL_SYNC_SIZE ];
+
+  // one special shmem_lock is provided to the user along with each communicator
+  long pe_lock;
+
+  long lg_stride;
+  int  in_use;
+  int  id;
+} mpp_comm_internal_t;
+
+
+#elif defined(MPP_USE_MPI)
+#define MPP_MIMD 1     // implies multi-node w/communication
+#define MIMD MPP_MIMD  // old name
+
+// Note: don't include mpi.h within the extern "C" block
+//
+#ifdef __cplusplus
+}
+#endif
+
+#include <mpi.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+// Note: don't include mpi.h within the extern "C" block
+
+// the actual representation of a communicator/subset we are using
+typedef struct {
+  MPI_Comm mpi_comm;
+  int in_use;
+  int id;
+} mpp_comm_internal_t;
+
+#elif defined(MPP_NO_MIMD)
+//#define shmem_barrier_all()  // no-op
+#define globalexit(VAL)      exit(VAL)
+
+// the actual representation of a communicator/subset we are using
+typedef struct {
+  int in_use;
+  int id;
+} mpp_comm_internal_t;
+
+#else
+#error "unknown inter-process model"
+
+#endif  // End: inter-process model
+
+#define MPP_PATH_MAX 1024
+
+//
+// begin global typedefs, enums, etc.
+//
+
+#ifndef MPP_COMPILE_TIME_ASSERT
+#if (__STDC_VERSION__ >= 201100L)
+#define MPP_COMPILE_TIME_ASSERT(PRED,MSG)  _Static_assert(PRED,MSG)
+#else
+#define MPP_COMPILE_TIME_ASSERT(PRED,MSG)  switch(0){case 0:case PRED:;}
+#endif
+#endif
+
+typedef struct {
+  long size;                      // size of communicator
+  long my_pe;                     // relative PE index
+  long start, stride;             // communicator description (absolute/global)
+  mpp_comm_internal_t *internal;  // MPI_Comm OR old shmem subset OR new OpenShmem comm
+} mpp_comm_t;
+
+#define MPP_COMM_CURR   (mpp_comm_stack[mpp_comm_idx])
+#define MY_PROC         mpp_my_proc(MPP_COMM_CURR)
+#define PROCS           mpp_procs(MPP_COMM_CURR)
+#define SELF            MY_PROC  // SELF is an older name
+
+extern mpp_comm_t  mpp_comm_stack[];  // stack of communicators (pointers to data)
+extern int         mpp_comm_idx;      // index for top of stack
+extern mpp_comm_t  MPP_COMM_WORLD;    // all PEs
+extern mpp_comm_t  MPP_COMM_NULL;     // an all-zero communicator
+
+// for threads:
+typedef struct {
+  // scalars:
+  bool safe;
+  int  level;
+  // pointers to functions:
+  void *(*create_lock)(void);
+  int (*destroy_lock)(void *);
+  int (*lock)(void *);
+  int (*unlock)(void *);
+  long (*tid)(void);
+  // optional worker control functions / arguments
+  int (*worker_ctl)(ulong);  
+  ulong worker_init;               // initialization
+  ulong worker_accum;              // accumulate timing (mpp module only)
+  ulong worker_accum_all_modules;  // accumulate timing (all modules)
+  ulong worker_fin;                // finalization
+} mpp_threading_t;
+
+#define MPP_OP_ACTIMER_INITIALIZE         0x01uL
+#define MPP_OP_THREAD_REGISTER            0x02uL
+#define MPP_OP_THREAD_UNREGISTER          0x04uL
+#define MPP_OP_ACTIMER_START              0x08uL
+#define MPP_OP_ACTIMER_STOP               0x10uL
+#define MPP_OP_ACTIMER_ACCUM              0x20uL
+#define MPP_OP_ACTIMER_ACCUM_ALL_MODULES  0x40uL
+
+// items for jobs:
+#define MPP_JOB_NONE ULONG_MAX
+
+#define MPP_JOB_HISTORY_SIZE  64
+
+typedef struct {
+  // global job stuff
+  ulong  global_next;  // will be updated by mpp_long_fadd
+  ulong  global_stop;
+  int    main_pe;      // responsible for load-balancing and checkpointing
+  // local chunk stuff
+  ulong  chunk_start;
+  ulong  chunk_next;
+  ulong  chunk_stop;
+  ulong  increment;
+  // load-balancing parms
+  ulong  lb_min_chunk;
+  ulong  lb_max_chunk;
+  double lb_cpusec;
+  // load-balancing job history (circular buffer)
+  ulong  work_arr[MPP_JOB_HISTORY_SIZE];
+  double wall_arr[MPP_JOB_HISTORY_SIZE];
+  int history_idx;
+  ulong  last_chunk_size;
+  // checkpointing
+  char   cp_path[MPP_PATH_MAX];
+  double cp_mins;         // interval for checkpointing in minutes
+  double my_cp_timebase;  // set at checkpoint init time - all waits are deltas relative to this
+  double my_cp_wait;      // seconds to wait (elapsed time) until I'll consult global_cp_wait
+  double global_cp_wait;  // seconds to wait (globally) until checkpoint should occur
+  // eureka
+  long eureka;
+  // does work remain?
+  bool is_finished;  // set when PE runs out of work
+} mpp_job_t;
+
+typedef struct {
+  ulong start;
+  ulong stop;
+  ulong increment;
+} mpp_job_chunk_t;
+
+enum mpp_job_e {
+  MPP_JOB_DEFAULT_MODE=0, MPP_JOB_CYCLIC_MODE,   MPP_JOB_BLOCKED_MODE,
+  MPP_JOB_BALANCE_MODE,   MPP_JOB_MARATHON_MODE
+};
+
+typedef struct {
+  enum mpp_job_e mode;
+  double cpusec;
+  ulong  min_chunk;
+  ulong  max_chunk;
+  ulong  chunk0;
+} mpp_job_schedule;
+
+// Note: make sure these are synced with the mpp_job_schedule structure and C++ initializers
+// Note: standard enforces zero initialization for any missing items, but we list them anyway,
+// Note: just to avoid compiler warnings.
+#define MPP_JOB_DEFAULT()                                               \
+  ((mpp_job_schedule) { .mode=MPP_JOB_DEFAULT_MODE,  .cpusec=0, .min_chunk=0, .max_chunk=0, .chunk0=0 })
+#define MPP_JOB_CYCLIC()                                                \
+  ((mpp_job_schedule) { .mode=MPP_JOB_CYCLIC_MODE,   .cpusec=0, .min_chunk=0, .max_chunk=0, .chunk0=0 })
+#define MPP_JOB_BLOCKED()                                               \
+  ((mpp_job_schedule) { .mode=MPP_JOB_BLOCKED_MODE,  .cpusec=0, .min_chunk=0, .max_chunk=0, .chunk0=0 })
+#define MPP_JOB_MARATHON()                                              \
+  ((mpp_job_schedule) { .mode=MPP_JOB_MARATHON_MODE, .cpusec=0, .min_chunk=0, .max_chunk=0, .chunk0=0 })
+#define MPP_JOB_BALANCE_PRO(S,CMIN,CMAX,C0)                             \
+  ((mpp_job_schedule) { .mode=MPP_JOB_BALANCE_MODE,  .cpusec=(S), .min_chunk=(CMIN), .max_chunk=(CMAX), .chunk0=(C0) })
+  
+#define MPP_JOB_BALANCE_CPUSEC(S)  MPP_JOB_BALANCE_PRO((S),0,0,0)
+#define MPP_JOB_BALANCE_CHUNK(C)   MPP_JOB_BALANCE_PRO(0,(C),(C),0)
+
+typedef struct {
+  const char  *path;
+  double       mins;
+} mpp_job_checkpoint;
+  
+// Note: make sure these are synced with the mpp_job_checkpoint structure 
+#define MPP_JOB_CP_DISABLE()          ((mpp_job_checkpoint) { .path = "",     .mins = 0.     })
+#define MPP_JOB_CP_ENABLE(PATH,MINS)  ((mpp_job_checkpoint) { .path = (PATH), .mins = (MINS) })
+
+
+// user should treat as opaque type (actual definition in mpp_utilV4_private.h)
+typedef struct MPP_FILE MPP_FILE;
+
+// an opaque type  
+typedef struct sortnp sortnp_t;
+
+// user-visible type
+typedef struct sortnp_opt {
+  int64_t max_items;
+  size_t  item_sz;
+  int64_t start_bit;
+  ssize_t usort_scratch_sz;
+  ssize_t oop_buf_sz;
+  ssize_t max_msg_sz;
+  int64_t max_hole_items;
+  int     pe_count;
+  int     td_count;
+  int     comms_td_count;
+  bool    use_put_nb;
+} sortnp_opt_t;
+
+// defines for levels of thread-safety in comms
+#define MPP_THREAD_DEFAULT    -1
+#define MPP_THREAD_SINGLE      0
+#define MPP_THREAD_FUNNELED    1
+#define MPP_THREAD_SERIALIZED  2
+#define MPP_THREAD_MULTIPLE    3
+
+// if allowed, mpp_alltoall_init will try the patterns from least to greatest
+// so we should order from (generally) best to worst
+enum a2a_patt {
+  MPP_A2A_VENDOR=0x001, MPP_A2A_MPI  =0x002,
+  MPP_A2A_2PERM =0x010, MPP_A2A_1PERM=0x020, MPP_A2A_RANDOM=0x040, MPP_A2A_MOD=0x080,
+  MPP_A2A_XOR   =0x100
+};
+
+#define MPP_A2A_ANYPATT   0x7fffffffu
+#define MPP_A2A_GOODPATT  (MPP_A2A_VENDOR|MPP_A2A_MPI|MPP_A2A_2PERM|MPP_A2A_1PERM)
+// patterns which have no parameters (!! Note: we must keep this up-to-date !!)
+#define MPP_A2A_NOPARM    (MPP_A2A_VENDOR | MPP_A2A_MPI)
+
+// if allowed, mpp_alltoall_init will try the p2p options from least to greatest
+enum a2a_p2p {
+  MPP_A2A_PUTNB=0x01, MPP_A2A_GETNB=0x02, MPP_A2A_PUT =0x04, MPP_A2A_GET=0x08
+};
+
+#define MPP_A2A_ANYP2P    0x7fffffffu
+
+typedef struct mpp_alltoall mpp_alltoall_t;
+
+enum a2a_order {
+  MPP_A2A_BINNED=0, MPP_A2A_COMPRESSED, MPP_A2A_REPACKED
+};
+
+enum mpp_scan_e {
+  mpp_exclusive=0, mpp_inclusive=1
+};
+
+enum io_fail_e {
+  // Note: to aid with backwards compatibility (thought this has been a private fcn),
+  //       I want the 0 case to be the one that continues and returns
+  IO_FAIL_CONTINUE=0, IO_FAIL_EXIT, IO_FAIL_ABORT
+};
+
+#define IO_SYMMETRIC_BUFFER 0x1uL  // an option to mpp_open_expert
+
+#define MPP_NODE_CREATE_LIST   0x01uL  // alloc and return list of PEs (an option bit-vector)
+
+typedef struct {
+  int *list;         // list of PEs on this PEs node which is (optionally) allocated and returned
+  int  pe_count;     // number of PEs on this node
+  int  pe_index;     // index of this PE on this node
+  int  node_count;   // total nodes
+  bool contiguous;   // set if PEs on this node are contiguous
+  bool homogeneous;  // set if all nodes have same pe_count and consistent values for contiguous
+} mpp_node_t;
+
+  
+
+// 
+// prototypes and inline functions
+//
+
+// helper for attribute unused
+#ifdef __GNUC__
+#define MPP4_NOWARN __attribute__ ((unused))
+#else
+#define MPP4_NOWARN
+#endif
+
+// helper for attribute noreturn
+#ifdef __GNUC__
+#define MPP4_NORETURN __attribute__ ((noreturn))
+#else
+#define MPP4_NORETURN
+#endif
+
+static inline
+long mpp_my_proc (mpp_comm_t comm) {
+  return comm.my_pe;
+}
+
+static inline
+long mpp_rel_to_abs_proc (mpp_comm_t comm, int pe) {
+  return comm.start + pe * comm.stride;
+}
+
+static inline
+long mpp_my_abs_proc (mpp_comm_t comm) {
+  return mpp_rel_to_abs_proc(comm, comm.my_pe);
+}
+
+static inline
+long mpp_procs (mpp_comm_t comm) {
+  return comm.size;
+}
+
+
+//
+// Begin Public Prototypes
+//
+
+// alloc.c
+// symmetric memory management
+void *mpp_alloc          (size_t sz);
+void *mpp_alloc_align    (size_t sz, size_t align_minimum, size_t align_requested);
+void *mpp_realloc        (void *addr, size_t sz);
+void  mpp_free           (void *addr);
+void *mpp_calloc         (size_t count, size_t sz);
+void *mpp_ptr            (const void *target_addr, int target_pe);
+
+// alltoall.c and a2a_tune.c
+mpp_alltoall_t *mpp_alltoall_create(int verbosity);
+int   mpp_alltoall_set   (mpp_alltoall_t *dest, const mpp_alltoall_t *source);
+int   mpp_alltoall_init  (mpp_alltoall_t *a2a, int allowed_patterns, int allowed_p2p,
+                          long chunk_nbytes, long barrier_period, long reserved);
+int   mpp_alltoall_tune  (mpp_alltoall_t *a2a, void *dst, void *src, size_t nbytes_div_procs,
+                          int allowed_patterns, int allowed_p2p, double timeout);
+int   mpp_alltoall       (const mpp_alltoall_t *a2a, void *dst, const void *src,
+                          size_t nbytes_div_procs);
+int   mpp_alltoallv      (const mpp_alltoall_t *a2a, size_t unit_bytes,
+                          void *dst, const size_t *rcounts, const size_t *rdispls,
+                          const void *src, const size_t *scounts, const size_t *sdispls);
+// post-process bins is public just to make it easier to test...
+int   mpp_alltoall_postproc_bins(char *buf, const size_t *bin_sizes, size_t bin_capacity,
+                                 size_t bin_count, enum a2a_order order);
+int   mpp_alltoallv_simple(const mpp_alltoall_t *a2a, void *dst, size_t *dst_sizes,
+                           size_t bin_capacity, enum a2a_order dst_order, 
+                           const void *src, const size_t *src_sizes);
+int   mpp_alltoall_destroy(mpp_alltoall_t *a2a);
+int   mpp_alltoall_get_level(const mpp_alltoall_t *a2a);
+int   mpp_alltoall_set_level(mpp_alltoall_t *a2a, int verbosity);
+char *mpp_alltoall_info  (const mpp_alltoall_t *a2a);
+
+// atomic.c
+int    mpp_int_swap     (int *dst, int val, int pe);
+int    mpp_int_fetch    (int *dst, int pe);
+void   mpp_int_set      (int *dst, int val, int pe);
+long   mpp_long_swap    (long *dst, long val, int pe);
+long   mpp_long_fetch   (long *dst, int pe);
+void   mpp_long_set     (long *dst, long val, int pe);
+float  mpp_float_swap   (float *dst, float val, int pe);
+float  mpp_float_fetch  (float *dst, int pe);
+void   mpp_float_set    (float *dst, float val, int pe);
+double mpp_double_swap  (double *dst, double val, int pe);
+double mpp_double_fetch (double *dst, int pe);
+void   mpp_double_set   (double *dst, double val, int pe);
+int    mpp_int_fadd     (int *dst, int val, int pe);
+void   mpp_int_add      (int *dst, int val, int pe);
+int    mpp_int_cswap    (int *dst, int cond, int val, int pe);
+long   mpp_long_fadd    (long *dst, long val, int pe);
+void   mpp_long_add     (long *dst, long val, int pe);
+long   mpp_long_cswap   (long *dst, long cond, long val, int pe);
+
+// balance.c
+long mpp_balance(void *data, size_t elt_size, ulong max_count, ulong my_count);
+  
+// barrier.c
+#define mpp_barrier(FLAG) mpp_barrier_fcn(MPP_COMM_CURR, FLAG, __FILE__, __LINE__)
+void  mpp_barrier_fuzz_start(void);
+void  mpp_barrier_fuzz_stop(void);
+int   mpp_barrier_fuzz_init(int mode, double delay_usecs, double delay_prob, uint64_t seed);
+int   mpp_barrier_fcn    (mpp_comm_t comm, int dbflag, const char *file, long line);
+void  mpp_quiet          (void);
+void  mpp_fence          (void);
+
+// broadcast.c
+void  mpp_broadcast64    (void *dst, size_t count, int root);
+void  mpp_broadcast32    (void *dst, size_t count, int root);
+void  mpp_broadcastmem   (void *dst, size_t nbytes, int root);
+void  mpp_allgather_long (long *dst, size_t count, long value);
+void  mpp_allgather_int  (int *dst, size_t count, int value);
+void  mpp_allgather_double(double *dst, size_t count, double value);
+void  mpp_allgather_float(float *dst, size_t count, float value);
+
+// buffered.c
+int   mpp_buffered_broadcastmem (void *dst, size_t nbytes, int root);
+size_t mpp_buffered_broadcast_string (char *str, int root);
+ssize_t mpp_buffered_collect(void *dst, size_t dst_nbytes, 
+                             const void *src, size_t src_nbytes, int root);
+ssize_t mpp_buffered_distribute(void *dst_in, size_t dst_nbytes,
+                                void *src_in, size_t src_nbytes, int root);
+ssize_t mpp_buffered_send_recv (void *dst, void *src, ssize_t nbytes, int remote_pe);
+
+// checkpoint.c (private functions)
+
+// comm.c
+// communicators
+int   mpp_comm_num_free      (void);
+int   mpp_comm_num_in_use    (void);
+long  mpp_comm_id            (mpp_comm_t comm);
+int   mpp_comm_destroy       (mpp_comm_t *comm);
+int   mpp_comm_push          (mpp_comm_t comm, bool with_barriers);
+mpp_comm_t mpp_comm_pop      (bool with_barriers);
+mpp_comm_t mpp_comm_swap     (mpp_comm_t comm, bool with_barriers);
+int   mpp_comm_switch        (mpp_comm_t comm, bool with_barriers);
+int   mpp_comm_stack_depth   (void);
+bool  mpp_comm_stack_is_empty(void);
+bool  mpp_comm_stack_is_full (void);
+bool  mpp_comm_is_equal      (mpp_comm_t a, mpp_comm_t b);
+bool  mpp_comm_is_world      (mpp_comm_t comm);
+bool  mpp_comm_is_null       (mpp_comm_t comm);
+int   mpp_comm_split         (long x, mpp_comm_t *comm);
+int   mpp_comm_split2D       (long x, mpp_comm_t *commX, mpp_comm_t *commY);
+int   mpp_comm_split3D       (long x, long y, mpp_comm_t *commX, mpp_comm_t *commY, mpp_comm_t *commZ);
+int   mpp_comm_split_strided (long start, long stride, long size, mpp_comm_t *comm);
+
+// event.c
+void  mpp_clear_event    (long *event);
+void  mpp_set_event      (long *event);
+bool  mpp_test_event     (long *event);
+
+// file.c
+ssize_t mpp_file_size    (MPP_FILE *fp);
+int   mpp_stat           (const char *path, struct stat *sbuf);
+MPP_FILE *mpp_open       (const char *path, int flags);
+MPP_FILE *mpp_open_expert (const char *path, int flags, int num_readers, ulong opt);
+int   mpp_close          (MPP_FILE *mpp_fp);
+ssize_t mpp_pread_all    (MPP_FILE *fp, void *user_buf, size_t count, off_t offset);
+ssize_t mpp_pread        (MPP_FILE *fp, void *user_buf, size_t count, off_t offset);  // old name for _all version
+
+int   mpp_file_get_num_pes(MPP_FILE *mpp_fp);
+FILE *mpp_cache          (const char *file_path, size_t buffer_size_hint);
+FILE *mpp_cache_part     (const char *file_path, size_t buffer_size_hint,
+                          size_t *length, off_t offset);
+int   mpp_pread_robust   (int fd, uint8_t *buf, ssize_t io_size, ssize_t offset,
+                          int max_retries, double sleep_secs, enum io_fail_e fail_action);
+int   mpp_pwrite_robust  (int fd, uint8_t *buf, ssize_t io_size, ssize_t offset,
+                          int max_retries, double sleep_secs, enum io_fail_e fail_action);
+void *mpp_mmap           (size_t *byte_count, const char *file_path, size_t length, off_t offset);
+int   mpp_munmap         (void *addr, size_t byte_count);
+
+// getput.c
+
+// TODO: see if we can revise to use C11 generics w/OShmem 1.3
+//       depends on user's compiler, compiler at library creation time and Shmem version
+//       so have to take a hard look...
+
+// we use macros here to make the right call depending on size of the items
+// so this means the user can't pass in void *.  For that case they need
+// to explicitly pick from one of our other calls (128, 64, 32, mem).
+#define mpp_put(DST,SRC,NITEMS,PE) do {                                 \
+    MPP_COMPILE_TIME_ASSERT(sizeof(*(DST))==sizeof(*(SRC)),"put:");     \
+    size_t _size=sizeof(*(DST));                                        \
+    if      (0 == (_size % 16))  mpp_put128((DST), (SRC), (NITEMS)*_size/16, (PE)); \
+    else if (0 == (_size %  8))  mpp_put64( (DST), (SRC), (NITEMS)*_size/ 8, (PE)); \
+    else if (0 == (_size %  4))  mpp_put32( (DST), (SRC), (NITEMS)*_size/ 4, (PE)); \
+    else                         mpp_putmem((DST), (SRC), (NITEMS)*_size   , (PE)); \
+  } while(0)
+  
+#define mpp_get(DST,SRC,NITEMS,PE) do {                                 \
+    MPP_COMPILE_TIME_ASSERT(sizeof(*(DST))==sizeof(*(SRC)),"get:");     \
+    size_t _size=sizeof(*(DST));                                        \
+    if      (0 == (_size % 16))  mpp_get128((DST), (SRC), (NITEMS)*_size/16, (PE)); \
+    else if (0 == (_size %  8))  mpp_get64( (DST), (SRC), (NITEMS)*_size/ 8, (PE)); \
+    else if (0 == (_size %  4))  mpp_get32( (DST), (SRC), (NITEMS)*_size/ 4, (PE)); \
+    else                         mpp_getmem((DST), (SRC), (NITEMS)*_size   , (PE)); \
+  } while(0)
+
+//                       (recreate with egrep "^void" getput_x.c)
+void  mpp_put32          (void *dst, const void *src, size_t count, int pe);
+void  mpp_put64          (void *dst, const void *src, size_t count, int pe);
+void  mpp_put128         (void *dst, const void *src, size_t count, int pe);
+void  mpp_putmem         (void *dst, const void *src, size_t count, int pe);
+void  mpp_get32          (void *dst, const void *src, size_t count, int pe);
+void  mpp_get64          (void *dst, const void *src, size_t count, int pe);
+void  mpp_get128         (void *dst, const void *src, size_t count, int pe);
+void  mpp_getmem         (void *dst, const void *src, size_t count, int pe);
+
+// TODO: names changed to _nbi in OShmem 1.3 ; we must change here and in getput.c
+// TODO: we probably also want to change mpp_* names, but also keep the old ones
+// TODO: and we may also try to keep compatibility with Cray OShmem 1.2
+
+// nb versions (blocking used if not available)
+#define mpp_put_nb(DST,SRC,NITEMS,PE) do {                              \
+    MPP_COMPILE_TIME_ASSERT(sizeof(*(DST))==sizeof(*(SRC)),"put_nb");   \
+    size_t _size=sizeof(*(DST));                                        \
+    if      (0 == (_size % 16))  mpp_put128_nb((DST), (SRC), (NITEMS)*_size/16, (PE)); \
+    else if (0 == (_size %  8))  mpp_put64_nb( (DST), (SRC), (NITEMS)*_size/ 8, (PE)); \
+    else if (0 == (_size %  4))  mpp_put32_nb( (DST), (SRC), (NITEMS)*_size/ 4, (PE)); \
+    else                         mpp_putmem_nb((DST), (SRC), (NITEMS)*_size   , (PE)); \
+} while(0)
+  
+#define mpp_get_nb(DST,SRC,NITEMS,PE) do {                              \
+    MPP_COMPILE_TIME_ASSERT(sizeof(*(DST))==sizeof(*(SRC)),"get_nb:");  \
+    size_t _size=sizeof(*(DST));                                        \
+    if      (0 == (_size % 16))  mpp_get128_nb((DST), (SRC), (NITEMS)*_size/16, (PE)); \
+    else if (0 == (_size %  8))  mpp_get64_nb( (DST), (SRC), (NITEMS)*_size/ 8, (PE)); \
+    else if (0 == (_size %  4))  mpp_get32_nb( (DST), (SRC), (NITEMS)*_size/ 4, (PE)); \
+    else                         mpp_getmem_nb((DST), (SRC), (NITEMS)*_size   , (PE)); \
+  } while(0)
+
+void mpp_put32_nb        (void *dst, const void *src, size_t count, int pe);
+void mpp_put64_nb        (void *dst, const void *src, size_t count, int pe);
+void mpp_put128_nb       (void *dst, const void *src, size_t count, int pe);
+void mpp_putmem_nb       (void *dst, const void *src, size_t count, int pe);
+void mpp_get32_nb        (void *dst, const void *src, size_t count, int pe);
+void mpp_get64_nb        (void *dst, const void *src, size_t count, int pe);
+void mpp_get128_nb       (void *dst, const void *src, size_t count, int pe);
+void mpp_getmem_nb       (void *dst, const void *src, size_t count, int pe);
+
+// hash.c
+uint64_t mpp_hash_bytes  (const void* object, size_t length);
+uint64_t mpp_hash_string (const char* str);
+uint64_t mpp_vhash_format(const char *format, va_list vargs);
+uint64_t mpp_hash_format (const char* format, ...);
+uint64_t mpp_siphash     (const uint8_t *object, size_t length, const uint64_t k[2]);
+
+// id.c
+int mpp_mimd             (void);
+const char *mpp_hostname (void);
+mpp_node_t mpp_node_query(ulong opt);
+
+// init.c
+// initialization/finalization
+int   mpp_runtime_check  (int user_major, int user_mimd, const char *user_package_version);
+bool  mpp_util_exists    (void);
+int   mpp_util_init_fcn  (int argc, char *argv[], mpp_threading_t *threading);
+int   mpp_util_fin       (void);
+MPP4_NORETURN void  mpp_util_end(void);
+MPP4_NORETURN void  mpp_exit(int status);
+MPP4_NORETURN void  mpp_exit2(int status, long nsec);
+
+static MPP4_NOWARN
+int   mpp_util_init      (int argc, char *argv[], mpp_threading_t *threading)
+
+{
+  // Note: never change the order of these arguments; insert new ones at end only
+#if MPP_MIMD
+  mpp_runtime_check(MPP_UTIL_VERSION, 1, MPP_UTIL_VERSION_STRING);
+#else
+  mpp_runtime_check(MPP_UTIL_VERSION, 0, MPP_UTIL_VERSION_STRING);
+#endif
+  return mpp_util_init_fcn(argc, argv, threading);
+}
+
+// jobs.c
+// job distribution (some are private)
+int   mpp_job_init       (mpp_job_t *job, ulong start, ulong increment, ulong stop,
+                          mpp_job_schedule sch, mpp_job_checkpoint check);
+int   mpp_job_fin        (mpp_job_t *job);
+ulong mpp_job_next_fcn   (mpp_job_t *job, bool thread_safe, bool assign_entire_chunk,
+                          ulong min_chunk_request, ulong max_chunk_request);
+void  mpp_job_history_set(mpp_job_t *job, ulong work_count, double work_secs);
+ulong mpp_job_get_cp_value(mpp_job_t *job);
+void  mpp_job_post_eureka(mpp_job_t *job, bool exit_now);
+bool  mpp_job_test_eureka(mpp_job_t *Job);
+
+// optimizes speed for case of not threaded && local work available
+// expert interface allows user to hint on min/max chunk size
+// the expert interface _could_ change in future revs...
+static inline
+ulong mpp_job_next_expert (mpp_job_t *job, bool thread_safe,
+                           ulong min_chunk_request, ulong max_chunk_request) {
+  if (false == thread_safe && job->chunk_next < job->chunk_stop) {
+    // !!! NOTE: make sure this stays in-sync with subroutine version !!!
+    // update enqueue history
+    job->work_arr[job->history_idx] += 1;
+    ulong next = job->chunk_next;
+    job->chunk_next += job->increment;
+    return next;
+  }
+  
+  // otherwise call the subroutine           vv don't assign entire chunk (single job only)
+  return mpp_job_next_fcn(job, thread_safe, false, min_chunk_request, max_chunk_request);
+}
+
+// optimizes speed for case of not threaded && local work available
+static inline 
+ulong mpp_job_next       (mpp_job_t *job, bool thread_safe) {
+  return mpp_job_next_expert(job, thread_safe, 0, 0);
+}
+
+// allows user to get an entire dynamically-sized chunk in one call
+static inline
+mpp_job_chunk_t mpp_job_next_chunk (mpp_job_t *job, bool thread_safe,
+                                    ulong min_chunk_request, ulong max_chunk_request) {
+  mpp_job_chunk_t ch;
+  //                                               vv assign entire chunk
+  ulong next = mpp_job_next_fcn(job, thread_safe, true, min_chunk_request, max_chunk_request);
+  
+  // !!! NOTE: make sure this stays in-sync since it involves looking inside mpp_job_t !!!
+  if (MPP_JOB_NONE == next) {
+    ch.start = MPP_JOB_NONE;
+    ch.stop  = MPP_JOB_NONE;
+    ch.increment = job->increment;
+  }
+  else {
+    ch.start = job->chunk_start;
+    ch.stop  = job->chunk_stop;
+    ch.increment = job->increment;
+  }
+  
+  return ch;
+}
+
+// lock.c
+// inter-pe locks
+void  mpp_clear_pe_lock  (long *pe_lock);
+void  mpp_set_pe_lock    (long *pe_lock);
+int   mpp_test_pe_lock   (long *pe_lock);
+
+// mprint.c
+// parallel printing
+typedef int (*mprint_filter_fcn)(FILE *stream, const char *format, ...);
+int   mprint_set_level   (int level);
+int   mprint_get_level   (void);
+FILE *mprint_set_fp      (FILE *fp);
+FILE *mprint_get_fp      (void);
+mprint_filter_fcn mprint_set_filter (mprint_filter_fcn fcn);
+mprint_filter_fcn mprint_get_filter (void);
+int   mprint_set_format  (const char *format);
+int   mprint_get_format  (char *format, size_t size);
+int   mprint_set_ftime   (const char *format)
+#ifdef __GNUC__
+  __attribute__ ((format (strftime, 1, 0)))
+#endif
+  ;
+void  mfprint_fcn        (mpp_comm_t comm, FILE *fp, int who, int level, bool with_prefix,
+                          const char *func, const char *filename, int line_no,
+                          const char *format, ...)
+#ifdef __GNUC__
+  __attribute__ ((format (printf, 9, 10)))
+#endif
+  ;
+void  vmfprint_fcn       (mpp_comm_t comm, FILE *fp, int who, int level, bool with_prefix,
+                          const char *func, const char *filename, int line_no,
+                          const char *format, va_list vargs)
+#ifdef __GNUC__
+  __attribute__ ((format (printf, 9, 0)))
+#endif
+  ;
+void  mpp_usage          (bool then_exit);
+void  mfprint_all_fcn    (mpp_comm_t comm, FILE *fp, int level, bool with_prefix,
+                          const char *func, const char *filename, int line_no,
+                          const char *format, ...)
+#ifdef __GNUC__
+  __attribute__ ((format (printf, 8, 9)))
+#endif
+  ;
+
+// macro support for mprint_* :
+//
+#define mprint(...)         mfprint(NULL,__VA_ARGS__)
+#define mprint_np(...)      mfprint_np(NULL,__VA_ARGS__)
+#define mprint_world(...)   mfprint_world(NULL,__VA_ARGS__)
+#define vmprint(...)        vmfprint(NULL,__VA_ARGS__)
+#define mprint_all(...)     mfprint_all(NULL,__VA_ARGS__)
+#define mprint_all_np(...)  mfprint_all_np(NULL,__VA_ARGS__)
+
+#define mfprint(FP,WHO,LEVEL,...) do {                                  \
+    if ((LEVEL) < 0)                                                    \
+      mfprint_fcn(MPP_COMM_CURR,stderr,(WHO),(LEVEL),true,__func__,__FILE__,__LINE__,__VA_ARGS__); \
+    mfprint_fcn(MPP_COMM_CURR,(FP),(WHO),(LEVEL),true,__func__,__FILE__,__LINE__,__VA_ARGS__); \
+  } while (0)
+  
+#define mfprint_np(FP,WHO,LEVEL,...) do {                               \
+    if ((LEVEL) < 0)                                                    \
+      mfprint_fcn(MPP_COMM_CURR,stderr,(WHO),(LEVEL),false,__func__,__FILE__,__LINE__,__VA_ARGS__); \
+    mfprint_fcn(MPP_COMM_CURR,(FP),(WHO),(LEVEL),false,__func__,__FILE__,__LINE__,__VA_ARGS__); \
+  } while (0)
+  
+#define mfprint_world(FP,WHO,LEVEL,...) do {                            \
+    if ((LEVEL) < 0)                                                    \
+      mfprint_fcn(MPP_COMM_WORLD,stderr,(WHO),(LEVEL),true,__func__,__FILE__,__LINE__,__VA_ARGS__); \
+    mfprint_fcn(MPP_COMM_WORLD,(FP),(WHO),(LEVEL),true,__func__,__FILE__,__LINE__,__VA_ARGS__); \
+  } while (0)
+
+#define vmfprint(FP,WHO,LEVEL,FORMAT,VA_LIST) do {                      \
+    if ((LEVEL) < 0)                                                    \
+      vmfprint_fcn(MPP_COMM_CURR,stderr,(WHO),(LEVEL),true,__func__,__FILE__,__LINE__,(FORMAT),(VA_LIST)); \
+    vmfprint_fcn(MPP_COMM_CURR,(FP),(WHO),(LEVEL),true,__func__,__FILE__,__LINE__,(FORMAT),(VA_LIST)); \
+  } while (0)
+    
+// Note: we cannot optimize away by LEVEL here because it's a collective routine
+//       and we allow different PEs to have different LEVELs
+#define mfprint_all(FP,LEVEL,...)                                       \
+  mfprint_all_fcn(MPP_COMM_CURR,(FP),(LEVEL),true,__func__,__FILE__,__LINE__,__VA_ARGS__)
+
+#define mfprint_all_np(FP,LEVEL,...)                                    \
+  mfprint_all_fcn(MPP_COMM_CURR,(FP),(LEVEL),false,__func__,__FILE__,__LINE__,__VA_ARGS__)
+
+// reduce.c
+// vector versions:
+int   mpp_accumv_long      (long *dst, long *src, size_t count);
+int   mpp_accumv_double    (double *dst, double *src, size_t count);
+int   mpp_accumv_longdouble(long double *dst, long double *src, size_t count);
+int   mpp_maxv_long        (long *dst, long *src, size_t count);
+int   mpp_maxv_double      (double *dst, double *src, size_t count);
+int   mpp_maxv_longdouble  (long double *dst, long double *src, size_t count);
+int   mpp_minv_long        (long *dst, long *src, size_t count);
+int   mpp_minv_double      (double *dst, double *src, size_t count);
+int   mpp_minv_longdouble  (long double *dst, long double *src, size_t count);
+int   mpp_xorv_long        (long *dst, long *src, size_t count);
+int   mpp_orv_long         (long *dst, long *src, size_t count);
+int   mpp_andv_long        (long *dst, long *src, size_t count);
+bool  mpp_equalv_long      (bool *dst, long *src, size_t count);
+// scalar versions:
+long  mpp_accum_long             (long val);
+double mpp_accum_double          (double val);
+long double mpp_accum_longdouble (long double val);
+long  mpp_max_long               (long val);
+double mpp_max_double            (double val);
+long double mpp_max_longdouble   (long double val);
+long  mpp_min_long               (long val);
+double mpp_min_double            (double val);
+long double mpp_min_longdouble   (long double val);
+long  mpp_xor_long               (long val);
+long  mpp_or_long                (long val);
+long  mpp_and_long               (long val);
+bool  mpp_equal_long             (long val);  // new name
+bool  mpp_long_is_equal          (long val);  // old name
+
+// report.c
+void  mpp_util_summarize (bool then_clear);
+
+// scan.c
+long mpp_scan_sum_long   (long, enum mpp_scan_e which_scan);
+long mpp_scan_min_long   (long, enum mpp_scan_e which_scan);
+long mpp_scan_max_long   (long, enum mpp_scan_e which_scan);
+long mpp_scan_xor_long   (long, enum mpp_scan_e which_scan);
+double mpp_scan_sum_double(double, enum mpp_scan_e which_scan);
+double mpp_scan_min_double(double, enum mpp_scan_e which_scan);
+double mpp_scan_max_double(double, enum mpp_scan_e which_scan);
+
+// sortnp.c
+int64_t
+mpp_sortnp_create_expert (sortnp_opt_t opt, sortnp_t **sorter_out);
+int64_t
+mpp_sortnp_create (int64_t max_items, size_t item_sz, int64_t start_bit,
+                   int pe_count, int td_count, sortnp_t **sorter_out);
+void
+mpp_sortnp_info (FILE *fp, sortnp_t *sorter, ssize_t *uss_sz, ssize_t *buf_sz);
+void
+mpp_sortnp_destroy(sortnp_t *sorter);
+int64_t
+mpp_sortnp_compute_hole (int64_t max_items, int pe_count, double drop_prob);
+int64_t
+mpp_sortnp(void *Data, int64_t data_count, sortnp_t *sorter,
+           void *usort_scratch, void *oop_buf);
+
+// thread.c
+// thread safety, thread id
+mpp_threading_t *mpp_init_null(int ignored);
+int  mpp_thread_get_level(void);
+long mpp_tid             (void);
+void mpp_thread_ctl      (ulong ops);
+void mpp_actimer_accumulate(void);
+void mpp_actimer_accumulate_all_modules(void);
+
+// timer.c
+typedef struct {
+  int64_t spin_thresh_nsec;  // if <= this value, spin rather than sleep (default: 0.25 msec)
+  bool no_pause;             // disable PAUSE/YIELD in spin loop (default: false)
+  int max_eintr_retries;     // max retries on EINTR (default: 10)
+} mpp_ns_opts_t;
+
+// Default behavior thresholds (and visible to users):
+//   nsec <= 250000 (0.25 msec): busy-spin with CPU_PAUSE
+//   nsec >= 250001            : nanosleep() syscall
+// Rationale: nanosleep() overhead is ~60 usec (measured 2026), so spinning
+//            is more accurate for sub-millisecond delays
+#define MPP_NS_SPIN_THRESH   250000
+#define MPP_NS_SLEEP_THRESH  (1 + MPP_NS_SPIN_THRESH)  
+
+#define MPP_NS_DEFAULTS (mpp_ns_opts_t) {                       \
+    .spin_thresh_nsec = MPP_NS_SPIN_THRESH,                     \
+      .no_pause = false,                                        \
+      .max_eintr_retries = 10 }
+
+double wall              (void);
+double cpus              (void);
+int    mpp_nanosleep2    (long nsec, const mpp_ns_opts_t opts);
+double scale_time        (double secs, const char **scale);
+double scale_time_short  (double secs, const char **scale);
+uint64_t mpp_get_seed    (void);
+static inline
+int mpp_nanosleep(long nsec) {
+  return mpp_nanosleep2(nsec, MPP_NS_DEFAULTS);
+}
+
+// wait.c
+void  mpp_int_wait_eq    (int *var, int value);
+void  mpp_int_wait_ne    (int *var, int value);
+void  mpp_int_wait_gt    (int *var, int value);
+void  mpp_int_wait_ge    (int *var, int value);
+void  mpp_int_wait_lt    (int *var, int value);
+void  mpp_int_wait_le    (int *var, int value);
+bool  mpp_int_test_eq    (int *var, int value);
+bool  mpp_int_test_ne    (int *var, int value);
+bool  mpp_int_test_gt    (int *var, int value);
+bool  mpp_int_test_ge    (int *var, int value);
+bool  mpp_int_test_lt    (int *var, int value);
+bool  mpp_int_test_le    (int *var, int value);
+void  mpp_long_wait_eq   (long *var, long value);
+void  mpp_long_wait_ne   (long *var, long value);
+void  mpp_long_wait_gt   (long *var, long value);
+void  mpp_long_wait_ge   (long *var, long value);
+void  mpp_long_wait_lt   (long *var, long value);
+void  mpp_long_wait_le   (long *var, long value);
+bool  mpp_long_test_eq   (long *var, long value);
+bool  mpp_long_test_ne   (long *var, long value);
+bool  mpp_long_test_gt   (long *var, long value);
+bool  mpp_long_test_ge   (long *var, long value);
+bool  mpp_long_test_lt   (long *var, long value);
+bool  mpp_long_test_le   (long *var, long value);
+// older names:
+void  mpp_wait_eq        (long *var, long value);
+void  mpp_wait_ne        (long *var, long value);
+void  mpp_wait_gt        (long *var, long value);
+void  mpp_wait_ge        (long *var, long value);
+void  mpp_wait_lt        (long *var, long value);
+void  mpp_wait_le        (long *var, long value);
+bool  mpp_test_eq        (long *var, long value);
+bool  mpp_test_ne        (long *var, long value);
+bool  mpp_test_gt        (long *var, long value);
+bool  mpp_test_ge        (long *var, long value);
+bool  mpp_test_lt        (long *var, long value);
+bool  mpp_test_le        (long *var, long value);
+//
+// End Public Prototypes
+//
+
+//
+// mpp_assert macros and inline function (requires mpp_exit prototype)
+//
+#if (0 == MPP_NDEBUG)  // (debug on)
+
+static inline MPP4_NORETURN
+void mpp_assert_fail(const char *file, int line_no, const char *func,
+                     const char *fmt, ...) __attribute__((format (printf, 4, 5)));
+
+static inline MPP4_NORETURN
+void mpp_assert_fail(const char *file, int line_no, const char *func,
+                     const char *fmt, ...) {
+  va_list args;
+  va_start(args, fmt);
+  printf("PE %ld %s:%d %s: ", mpp_my_abs_proc(MPP_COMM_CURR), file, line_no,
+         func);
+  vprintf(fmt, args);
+  printf("\n");
+  va_end(args);
+  fflush(stdout);
+#if MPP_MIMD
+  mpp_exit(1);  // note: safe to call since it calls mpp_exist_or_die()
+#endif
+  abort();
+}
+
+#define mpp_assert_msg(expr, format, ...)                                      \
+  ((expr)                                                                      \
+       ? (void)(0)                                                             \
+       : mpp_assert_fail(__FILE__, __LINE__, __func__, (format), __VA_ARGS__))
+
+#define mpp_assert(expr)                                                       \
+  mpp_assert_msg((expr), "Assertion `%s' failed.", MPP_UTIL_STRINGIFY(expr))
+
+#else  // 0 != MPP_NDEBUG  (debug off)
+#define mpp_assert(expr)
+#define mpp_assert_msg(expr, format, ...)
+  
+#endif  // End: MPP_NDEBUG
+
+
+#ifdef __cplusplus
+}
+#endif 
+
+
+#endif // End: ndef MPP_UTILV4_H 
+
+// Local Variables:
+// mode: c
+// End:

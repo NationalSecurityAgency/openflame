@@ -1,0 +1,88 @@
+=pod
+
+=head1 NAME
+
+biconvey_new, biconvey_new_simple, biconvey_new_tensor - construct a biconveyor
+
+=head1 SYNOPSIS
+
+  #include <biconvey.h>
+
+  biconvey_t* biconvey_new(size_t max_bytes, size_t n_local,
+                           const convey_alc8r_t* alloc, uint64_t options);
+  biconvey_t* biconvey_new_simple(size_t capacity, const convey_alc8r_t* alloc,
+                                  const convey_mpp_a2a_t* a2a, uint64_t options);
+  biconvey_t* biconvey_new_tensor(size_t capacity, int order, size_t n_local,
+                                  size_t n_buffers, const convey_alc8r_t* alloc,
+                                  uint64_t options);
+
+=head1 DESCRIPTION
+
+The collective functions B<biconvey_new()>, B<biconvey_new_simple()>, and
+B<biconvey_new_tensor()> build biconveyors for transmitting fixed-sized
+queries and replies among processes.  They are entirely analogous to the
+functions C<convey_new()>, C<convey_new_simple()>, and
+C<convey_new_tensor()> except that they build biconveyors rather than
+conveyors.
+
+=head1 OPTIONS
+
+These functions accept the same I<options> as the corresponding conveyor
+constructors, but they ignore C<convey_opt_PROGRESS> because all
+biconveyors are "steady".
+
+=head1 RETURN VALUE
+
+If successful, B<biconvey_new()>, B<biconvey_new_simple()>, or
+B<biconvey_new_tensor()> returns a pointer to an opaque C<biconvey_t>
+object.  On failure, the return value is C<NULL>.  It is possible for some
+processes to return C<NULL> while others return non-C<NULL> pointers.
+
+=head1 ERRORS
+
+If process 0 observes a failure, it will print an error message to standard
+output unless the C<convey_opt_QUIET> option was given.  The error
+conditions include:
+
+=over
+
+=item *
+
+The I<option> argument includes an unrecognized or invalid option.
+
+=item *
+
+The given I<n_local> value does not divide the number of processes.
+
+=item *
+
+The given I<alloc> structure includes a C<NULL> function pointer.
+
+=item *
+
+An attempt to allocate memory failed.
+
+=back
+
+=head1 NOTES
+
+For advice on choosing I<n_local> and I<n_buffers>, see
+L<convey_new()|convey_new>.
+
+=head1 SEE ALSO
+
+L<biconvey_begin(3)|biconvey_begin>,
+L<biconvey_borrow(3)|biconvey_borrow>,
+L<biconvey_free(3)|biconvey_free>,
+L<biconvey_reset(3)|biconvey_reset>,
+L<biconveyors(7)|biconveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

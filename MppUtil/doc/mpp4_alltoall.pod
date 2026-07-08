@@ -1,0 +1,396 @@
+=pod
+
+=head1 NAME
+
+mpp_alltoall_create, mpp_alltoall_init, mpp_alltoall_tune,
+mpp_alltoall, mpp_alltoall_destroy, mpp_alltoall_info,
+mpp_alltoall_set, mpp_alltoall_get_level, mpp_alltoall_set_level,
+mpp_alltoallv, mpp_alltoallv_simple - all-to-all communication
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ mpp_alltoall_t *mpp_alltoall_create(int verbosity);
+ int   mpp_alltoall_init  (mpp_alltoall_t *a2a, int allowed_patterns,
+                           int allowed_p2p, long chunk_nbytes,
+                           long barrier_period, long reserved);
+ int   mpp_alltoall_tune  (mpp_alltoall_t *a2a, void *dst, void *src,
+                           size_t bin_capacity, int allowed_patterns,
+                           int allowed_p2p, double timeout);
+ int   mpp_alltoall       (const mpp_alltoall_t *a2a, void *dst,
+                           const void *src, size_t bin_capacity);
+ int   mpp_alltoall_destroy(mpp_alltoall_t *a2a);
+ int   mpp_alltoall_get_level(const mpp_alltoall_t *a2a);
+ int   mpp_alltoall_set_level(mpp_alltoall_t *a2a, int verbosity);
+ char *mpp_alltoall_info  (const mpp_alltoall_t *a2a);
+ int   mpp_alltoall_set   (mpp_alltoall_t *dest, const mpp_alltoall_t *source);
+
+ int   mpp_alltoallv       (const mpp_alltoall_t *a2a, size_t unit_bytes,
+                            void *dst, const size_t *rcounts,
+                            const size_t *rdispls, const void *src,
+                            const size_t *scounts, const size_t *sdispls);
+ int   mpp_alltoallv_simple(const mpp_alltoall_t *a2a, void *dst,
+                            size_t *dst_sizes, size_t bin_capacity,
+                            enum a2a_order dst_order,
+                            const void *src, const size_t *src_sizes);
+
+=head1 DESCRIPTION
+
+These routines provide optimized functions for performing all-to-all
+transfers among the PEs in a communicator. No preliminary synchronization
+is required; the functions will ensure that the source and destination
+arrays are ready on all PEs before beginning the transfers.
+In the MPI case, C<MPI_Alltoall>
+will be used. In the SHMEM case a variety of strategies are available
+to efficiently perform the operation. At runtime a user can choose
+between these options:
+
+=over
+
+=item 1.
+
+default strategy
+
+=item 2.
+
+user-specified or user-constrained strategy
+
+=item 3.
+
+tuned strategy selected at runtime after performing experiments
+
+=back
+
+B<mpp_alltoall_create> creates an C<mpp_alltoall_t> which reports at
+the selected verbosity (0=max). Each create must have a matching
+B<mpp_alltoall_destroy> performed when the user is done with that
+object. An C<mpp_alltoall_t> can be used to perform many consecutive
+all-to-all operations.  Such operations must use the same communicator
+that was active during the B<mpp_alltoall_create>.
+
+B<mpp_alltoall_init> initializes the object to a strategy based
+on the inputs provided by the user. See L</NOTES> for details of the
+parameters and default values.
+
+B<mpp_alltoall_tune> performs a series of runtime tests limited to
+(roughly) I<timeout> seconds in duration, and constrained by
+I<allowed_patterns> and I<allowed_p2p>. On completion I<a2a> will be
+initialized to the best strategy found. Note that either
+B<mpp_alltoall_init> or B<mpp_alltoall_tune> B<must> be called prior
+to calling B<mpp_alltoall>. The I<dst> and I<src> arrays, each of size
+
+=over
+
+I<bin_capacity> * PROCS
+
+=back
+
+bytes will be used for the experiments, so any user data in them will
+be lost. See B<mpp_alltoall> for additional information on these
+parameters.
+
+B<mpp_alltoall> is a collective routine which performs the all-to-all
+operation on the current active set using the strategy given by
+I<a2a>. This is an out-of-place algorithm with inputs from I<src> and
+outputs to I<dst>, both of which must normally be symmetric.
+As in most collectives, all PEs must call the
+routine with identical parameters. Logically one can think of the
+all-to-all operation as a matrix transpose where the matrix is
+(symmetrically) distributed across the PEs of the current communicator.
+
+After the all-to-all has completed the array pointed to by I<dst> on
+each PE contains contributions from every PE. The data is blocked so
+that the first set of I<bin_capacity> bytes contains data from PE0
+(relative to the active communicator), the next from PE1, and so on.  PE0
+receives the first slice of I<src> from each PE, PE1 receives the
+second slice, etc. The total size (in bytes) of the input array (also
+output array) on each PE is equal to:
+
+=over
+
+I<bin_capacity> * PROCS
+
+=back
+
+So the size of the slice of data destined for each PE is simply:
+
+=over
+
+I<bin_capacity>
+
+=back
+
+The B<mpp_alltoall_info> routine returns a string describing the
+strategy contained in I<a2a>. Note that it uses static storage to hold
+this string, so is not thread-safe and will be reused/overwritten by
+subsequent calls. You can free its internal storage by calling it with
+a NULL pointer.
+
+The B<mpp_alltoall_set> routine copies the all-to-all strategy given
+in I<source> to I<dest>. Note that both I<source> and I<dest> must
+have previously been created by a call to B<mpp_alltoall_create>. This
+routine is used internally by the auto-tuner.
+
+B<mpp_alltoall_get_level> returns the verbosity level of I<a2a>.
+
+B<mpp_alltoall_set_level> sets the verbosity level of I<a2a> to I<verbosity>.
+
+=head2 Varying data sizes
+
+B<mpp_alltoallv> is a collective routine similar to B<mpp_alltoall>,
+but each PE can send a different amount of data to every other PE,
+and each PE must specify the locations of the data that it will
+send to and receive from every other PE.  The I<src> and I<dst> pointers
+must normally be symmetric.  Each of I<rcounts>, I<rdispls>, I<scounts>, and
+I<sdispls> must be a symmetric array of length C<PROCS>.  All the counts
+and displacements are measured in units of size I<unit_bytes>, which must
+have the same value on every PE in the active communicator.
+
+Regarding both I<src> and I<dst> as arrays of units, for each i and j, PE i
+sends I<scounts>[j] units starting at index I<sdispls>[j] in I<src> to PE
+j.  Upon receiving these units, PE j stores them in the I<rcounts>[i] slots
+starting at index I<rdispls>[i] in I<dst>.  (If any of these destination
+subarrays overlap, or if any destination subarray overlaps any source
+subarray, the result is undefined.)  Unlike C<MPI_Alltoallv>,
+B<mpp_alltoallv> requires that for all i and j, I<scounts>[j] on PE i
+agrees with I<rcounts>[i] on PE j; it does not compute the minimum of these
+two values.
+
+B<mpp_alltoallv_simple> performs a special case of the alltoallv operation
+traditionally provided by C<MPI_Alltoallv> or the SHMEM extension
+C<shmemx_alltoallv>.  Here the data in
+the symmetric object I<src> is assumed to be in fixed bins of size I<bin_capacity>
+bytes.  The
+amount of actual (valid) data is given (in PE order) in the array I<src_sizes>.
+After the call the data is delivered to each remote PE into the
+symmetric object I<dst>, and the amount of valid data received
+is given by I<dst_sizes>. For the final layout of the data in I<dst>,
+the I<dst_order> argument provides the following options:
+
+=over
+
+=item * C<MPP_A2A_BINNED> - items are delivered into fixed size output bins of size I<bin_capacity>
+
+=item * C<MPP_A2A_COMPRESSED> - items are contiguous, in PE-order
+
+=item * C<MPP_A2A_REPACKED> - items are contiguous, in arbitrary order
+
+=back
+
+=head1 RETURN VALUES
+
+B<mpp_alltoall_create> returns a pointer to the new C<mpp_alltoall_t> on
+success, and NULL on failure.
+
+B<mpp_alltoall_info> returns a string in static storage as
+described above.
+
+Both B<mpp_alltoall_get_level> and B<mpp_alltoall_set_level> return
+the current verbosity level for I<a2a>.
+
+All other routines return 0 on success and a negative value on failure.
+
+=head1 NOTES
+
+1. The general structure of our custom all-to-all will be:
+
+=over
+
+=item * initial barrier to ensure the src and dst arrays are ready
+
+=item * loop on bytes to transfer, incremented by I<chunk_nbytes>
+
+=over
+
+=item * loop on permuted remote PEs
+
+=over
+
+=item * point-to-point transfer of (up to) I<chunk_nbytes>
+
+=item * barrier after every I<barrier_period> transfers
+
+=back
+
+=back
+
+=item * barrier to insure full completion
+
+=back
+
+The B<mpp_alltoallv> version is similar, but the barriers inside
+the loop are replaced by C<mpp_quiet> because different PEs will
+execute different numbers of iterations in general.
+
+2. For B<mpp_alltoall_init>, if I<chunk_nbytes> is 0, then a default
+value will be used.  The same is true for I<barrier_period>.
+
+3. The I<allowed_patterns> parameter is a mask of the allowed
+communication patterns. If set to 0 then:
+
+=over
+
+=item * B<mpp_alltoall_init> will select a good default value.
+
+=item * B<mpp_alltoall_tune> will use C<MPP_A2A_GOODPATT> (see below).
+
+=back
+
+The full set of individual patterns, which provide an ordering for our
+inter-PE transfers, is below. All permutations below will be randomly
+generated. For "shared" permutations we use a common seed on all PEs.
+
+=over
+
+=item * C<MPP_A2A_VENDOR> - special vendor library function (if any)
+
+=item * C<MPP_A2A_MPI> - C<MPI_Alltoall> (MPI only)
+
+=item * C<MPP_A2A_2PERM> - Latin square derived from two shared permutations
+
+=item * C<MPP_A2A_1PERM> - rotation by C<MY_PROC> composed with shared permutation
+
+=item * C<MPP_A2A_RANDOM> - per-PE permutation
+
+=item * C<MPP_A2A_MOD> - transfer to PE (C<MY_PROC> + i) mod C<PROCS> in step i
+
+=item * C<MPP_A2A_XOR> - transfer to PE (C<MY_PROC> XOR i), if valid, in step i
+
+=back
+
+The value C<MPP_A2A_ANYPATT> includes all possible patterns, while
+C<MPP_A2A_GOODPATT> includes only what are deemed to be high-performing
+patterns; its current value is:
+
+  (MPP_A2A_VENDOR | MPP_A2A_MPI | MPP_A2A_2PERM | MPP_A2A_1PERM)
+
+4. The I<allowed_p2p> parameter is a mask of allowed point-to-point
+transfers. If set to 0 then:
+
+=over
+
+=item * B<mpp_alltoall_init> will select a good default value.
+
+=item * B<mpp_alltoall_tune> will use MPP_A2A_ANYP2P (see below).
+
+=back
+
+The full set of individual point-to-point options is:
+
+=over
+
+=item * C<MPP_A2A_PUT> - use C<mpp_put()>
+
+=item * C<MPP_A2A_GET> - use C<mpp_get()>
+
+=item * C<MPP_A2A_PUTNB> - use C<mpp_putnb()>
+
+=item * C<MPP_A2A_GETNB> - use C<mpp_getnb()>
+
+=back
+
+The value C<MPP_A2A_ANYP2P> allows for any point-to-point transfer
+function to be used.
+
+In SHMEM mode, if the caller of B<mpp_alltoall> or B<mpp_alltoallv>
+arranges for I<a2a> to require point-to-point puts (not gets or
+C<MPP_A2A_VENDOR>), then the I<src> array need not be symmetric.  Likewise,
+if I<a2a> requires point-to-point gets, then I<dst> need not be symmetric.
+
+5. Currently the only vendor support is for C<shmemx_alltoall()>
+in Cray SHMEM, or C<shmem_alltoall64()> or C<shmem_alltoall32()>
+in OpenSHMEM versions 1.3 and beyond.  Using C<MPP_A2A_VENDOR>
+when I<bin_capacity> is not divisible by 4 may cause B<mpp_alltoall>
+to fail.
+
+6. The I<reserved> parameter in B<mpp_alltoall_init> is reserved for
+potential future use.  The only valid value to pass now is 0.
+
+7. Currently there are no alignment restrictions on I<dst> or I<src>.
+
+8. Although the description of B<mpp_alltoallv> suggests that it transfers
+data with put operations, it may use get operations instead, depending on
+I<a2a>.  Alternatively, it may delegate the transfers to a function such as
+C<MPI_Alltoallv>.
+
+9. Typically the caller of B<mpp_alltoallv> already knows both I<scounts>
+and I<rcounts> due to some preparatory computation or communication.  If
+not, it can derive one array from the other by calling B<mpp_alltoall> with
+a I<bin_capacity> of C<sizeof(size_t)>.
+
+10. The current implementation of B<mpp_alltoallv_simple> calls
+a slightly generalized B<mpp_alltoall>, where the amount of data
+sent depends on the maximum, across all PEs and bins, of I<src_sizes>.
+
+11. The I<dst_order> options to B<mpp_alltoallv_simple> are handled by
+post-processing. C<MPP_A2A_BINNED> requires no additional work,
+C<MPP_A2A_COMPRESSED> requires an extra pass through the entire output
+array, and C<MPP_A2A_REPACKED> performs a minimal set of C<memmove>
+operations to achieve contiguity.
+
+=head1 EXAMPLE
+
+ int64_t n_todo = 50;
+ int64_t words_per_bin = 5000000;
+ uint64_t *dst, *src;
+ mpp_alltoall_t *a2a = NULL;
+ int ret;
+ 
+ dst = mpp_alloc(PROCS * words_per_bin * sizeof(*dst));
+ src = mpp_alloc(PROCS * words_per_bin * sizeof(*src));
+ if (NULL == dst || NULL == src) {
+   mprint(0, 0, "ERROR: out-of-memory!\n");
+   mpp_exit(1);
+ }
+ 
+ // a collective
+ a2a = mpp_alltoall_create(0);  // verbosity 0 (=max)
+ if (NULL == a2a) {
+   mprint(0, 0, "ERROR: create failed!\n");
+   mpp_exit(1);
+ }
+
+ // simplest possible init (use all defaults):
+ ret = mpp_alltoall_init(a2a, 0, 0, 0, 0, 0);
+
+ // OR:
+ 
+ // do runtime auto-tuning with 60 second timeout
+ // Note: for large PE counts larger timeouts may be required
+ ret = mpp_alltoall_tune(a2a, dst, src, words_per_bin * sizeof(*dst),
+                         MPP_A2A_GOODPATT, MPP_A2A_ANYP2P, 60.);
+ if (ret) {
+   mprint(0, 0, "ERROR: tune failed! (%d)\n", ret);
+   mpp_exit(1);
+ }
+ 
+ for (i = 0; i < n_todo; i++) {
+   // init src:
+   // ...
+   
+   ret = mpp_alltoall(a2a, dst, src, words_per_bin * sizeof(*dst));
+   if (ret) {
+     mprint(0, 0, "ERROR: alltoall failed! (%d)\n", ret);
+     mpp_exit(1);
+   }
+
+   // process dst:
+   // ...
+ }
+ mpp_alltoall_destroy(a2a);
+ 
+ mpp_free(dst);
+ mpp_free(src);
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_comm(3)|mpp4_comm>,
+L<mpp4_alloc(3)|mpp4_alloc>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

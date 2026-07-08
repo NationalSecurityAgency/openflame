@@ -1,0 +1,165 @@
+=pod
+
+=head1 NAME
+
+loom_create_spmd - use the SPMD programming model in loom
+
+=head1 SYNOPSIS
+
+  #include <loom.h>
+  
+  int loom_create_spmd(int n_threads, int argc, char *argv[],
+                       uint64_t options);
+
+=head1 DESCRIPTION
+
+The function B<loom_create_spmd()> can be used to change a
+single-threaded process into a multi-threaded process that follows the
+SPMD (Single Program Multiple Data) model.  When first called,
+B<loom_create_spmd()> creates I<n_threads>-1 additional threads, binds
+them along with the calling thread into a parallel root warp, and causes
+them to execute C<main()> with the given arguments I<argc> and I<argv>
+as a parallel task.  Subsequent calls to B<loom_create_spmd()> simply
+return a status code, so if the program does not do anything tricky,
+each thread that calls main() will reach the call to
+B<loom_create_spmd()> and continue execution from that point.
+
+If I<n_threads> is zero, then B<loom_create_spmd()> sets I<n_threads> to
+the value returned by C<loom_default_threads()>.
+
+When the root task completes, which means that every recursive call to
+C<main()> has returned, the process exits with the status that was returned
+by the thread with thread number zero.  There is no function to destroy
+the loom created by B<loom_create_spmd()>.
+
+As of Loom version 3.0, B<loom_create_spmd()> rejects any attempt to use
+more than I<n>+1 threads, where I<n> is the the number of processors
+(hardware thread units) available to the calling process, unless the option
+B<LOOM_OVERSUBSCRIBE> is specified or the environment variable
+C<LOOM_OVERSUBSCRIBE> is set to a nonzero value.
+
+=head1 OPTIONS
+
+Three options are currently recognized by B<loom_create_spmd()>.  If
+options are desired, combine them by bitwise OR.  The I<options> argument
+can be the bitwise OR of any subset of the three options.  If no option is
+desired, the I<options> argument should be zero.
+
+=over
+
+=item C<LOOM_BIND>
+
+Asks B<loom_create_spmd()> to bind threads to cores, spreading out the
+threads as much as possible: see L<loom_create()|loom_create>.  The effect
+of this option is architecture-dependent.  It may improve performance on
+some platforms and degrade it on others.
+
+=item C<LOOM_OVERSUBSCRIBE>
+
+Asks B<loom_create_spmd()> not to return the error C<LOOM_TOOMANY>, but to
+create the requested number of threads even if it exceeds the number of
+available processors (hardware thread units).
+
+=item C<LOOM_TEAM_SIZE>(I<t>)
+
+Organizes the threads into teams of size I<t> for the purpose of launching
+subtasks.  For more information about teams, see
+L<loom_begin_pattern()|loom_pattern>.
+
+=back
+
+=head1 RETURN VALUE
+
+The initial call to B<loom_create_spmd()>, if successful, does not return.
+In case of failure it returns an error code.  After a successful call to
+B<loom_create_spmd()>, subsequent calls return either zero or an error code.
+
+=head1 ERRORS
+
+=over
+
+=item C<LOOM_CONTEXT>
+
+Loom is already operating and the current warp is either a serial warp,
+or a tangled warp, or not the root warp.
+
+=item C<LOOM_SYSTEM>
+
+The operation failed due to an error in a system call; B<errno> can be
+read to determine the type of error.
+
+=item C<LOOM_TOOMANY>
+
+Loom was asked to create an excessive number of threads, and the option
+C<LOOM_OVERSUBSCRIBE> was not given.
+
+=back
+
+=head1 EXAMPLES
+
+The following two program structures are essentially equivalent, as long
+as no errors occur.  The first example illustrates the use of
+B<loom_create_spmd()>.
+
+  int main(int argc, char *argv[])
+  {
+    int status = 0;
+    int n = (compute desired number of threads);
+    loom_create_spmd(n, argc, argv);
+
+    ... do some work using argc, argv, and status ...
+
+    return status;
+  }
+
+The second example shows how one might achieve the same effect without
+using B<loom_create_spmd()>.  The bulk of the work has been moved to
+a new subroutine C<Main_Work>.
+
+  int Main_Work(int argc, char *argv[])
+  {
+    int status = 0;
+
+    ... do some work using argc, argv, and status ...
+
+    return status;
+  }
+
+  typedef struct { int argc; char **argv; int status; } main_args_t;
+
+  void Main_Relay(void* arg)
+  {
+    main_args_t* blob = (main_args_t*) arg;
+    int status = Main_Work(blob->argc, blob->argv);
+    if (loom_thread_id() == 0)
+      blob->status = status;
+  }
+
+  int main(int argc, char *argv[])
+  {
+    main_args_t blob = { argc, argv, 0 };
+
+    int n = (compute desired number of threads);
+    loom_create(n, 0);
+    loom_enqueue_parallel(n, &Main_Relay, &blob, 0);
+    loom_destroy(0);
+
+    return blob.status;
+  }
+
+=head1 SEE ALSO
+
+L<loom_begin_pattern()|loom_pattern>,
+L<loom_create(3)|loom_create>,
+L<Loom_Split(3)|loom_execute>,
+L<loom(7)|loom>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2025, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

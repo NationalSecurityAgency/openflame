@@ -1,0 +1,15 @@
+#ifndef LOOM_CONFIG_H
+#define LOOM_CONFIG_H
+
+#cmakedefine01 HAVE_STDINT_H
+#cmakedefine01 HAVE_STDATOMIC_H
+#cmakedefine01 HAVE__ATOMIC_UINT64_T
+#cmakedefine01 HAVE_SCHED_GETCPU
+#cmakedefine01 HAVE_SCHED_GETAFFINITY
+#cmakedefine01 HAVE_SCHED_SETAFFINITY
+#cmakedefine01 HAVE_JEMALLOC_H
+#cmakedefine01 HAVE___BUILTIN_POPCOUNTLL
+
+#define PACKAGE_VERSION "@PROJECT_VERSION@"
+
+#endif

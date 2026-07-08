@@ -1,0 +1,324 @@
+#line 1 "test.in"
+Top of file		// =1=
+#line 1 "./test.def"
+// A particularly trivial file		// =1=
+#line 3 "test.in"
+After global defs		// =3=
+#line 2 "./test.sub"
+  x0[0] += y0[0];		// =2=
+#line 2
+  x0[1] += y0[1];		// =2=
+#line 2
+  x0[2] += y0[2];		// =2=
+#line 2
+  x0[3] += y0[3];		// =2=
+#line 2
+  x0[4] += y0[4];		// =2=
+#line 2
+  x0[5] += y0[5];		// =2=
+#line 2
+  x0[6] += y0[6];		// =2=
+#line 2
+  x0[7] += y0[7];		// =2=
+#line 12 "test.in"
+Pair00 (1,0)		// =12=
+#line 17
+done with i=01		// =17=
+#line 12
+Pair00 (2,0)		// =12=
+#line 17
+done with i=02		// =17=
+#line 12
+Pair00 (3,0)		// =12=
+#line 17
+done with i=03		// =17=
+#line 12
+Pair00 (4,0)		// =12=
+#line 17
+done with i=04		// =17=
+#line 12
+Pair00 (5,0)		// =12=
+#line 12
+Pair00 (5,4)		// =12=
+#line 17
+done with i=05		// =17=
+#line 12
+Pair00 (6,0)		// =12=
+#line 12
+Pair00 (6,4)		// =12=
+#line 17
+done with i=06		// =17=
+#line 12
+Pair00 (7,0)		// =12=
+#line 12
+Pair00 (7,4)		// =12=
+#line 17
+done with i=07		// =17=
+#line 12
+Pair00 (8,0)		// =12=
+#line 12
+Pair00 (8,4)		// =12=
+#line 17
+done with i=08		// =17=
+#line 12
+Pair00 (9,0)		// =12=
+#line 12
+Pair00 (9,4)		// =12=
+#line 12
+Pair00 (9,8)		// =12=
+#line 17
+done with i=09		// =17=
+#line 12
+Pair00 (10,0)		// =12=
+#line 12
+Pair00 (10,4)		// =12=
+#line 12
+Pair00 (10,8)		// =12=
+#line 17
+done with i=0A		// =17=
+#line 12
+Pair00 (11,0)		// =12=
+#line 12
+Pair00 (11,4)		// =12=
+#line 12
+Pair00 (11,8)		// =12=
+#line 17
+done with i=0B		// =17=
+#line 12
+Pair00 (12,0)		// =12=
+#line 12
+Pair00 (12,4)		// =12=
+#line 12
+Pair00 (12,8)		// =12=
+#line 17
+done with i=0C		// =17=
+#line 12
+Pair00 (13,0)		// =12=
+#line 12
+Pair00 (13,4)		// =12=
+#line 12
+Pair00 (13,8)		// =12=
+#line 12
+Pair00 (13,C)		// =12=
+#line 17
+done with i=0D		// =17=
+#line 12
+Pair00 (14,0)		// =12=
+#line 12
+Pair00 (14,4)		// =12=
+#line 12
+Pair00 (14,8)		// =12=
+#line 12
+Pair00 (14,C)		// =12=
+#line 17
+done with i=0E		// =17=
+#line 12
+Pair00 (15,0)		// =12=
+#line 12
+Pair00 (15,4)		// =12=
+#line 12
+Pair00 (15,8)		// =12=
+#line 12
+Pair00 (15,C)		// =12=
+#line 17
+done with i=0F		// =17=
+#line 12
+Pair00 (16,0)		// =12=
+#line 12
+Pair00 (16,4)		// =12=
+#line 12
+Pair00 (16,8)		// =12=
+#line 12
+Pair00 (16,C)		// =12=
+#line 17
+done with i=10		// =17=
+#line 19
+{		// =19=
+if (baz == (1)) {
+#line 22
+    ifit(0,0,1);		// =22=
+} else
+if (baz == (2)) {
+#line 22
+    ifit(0,0,2);		// =22=
+} else
+{
+#line 22
+    ifit(0,0,baz);		// =22=
+}
+#line 24
+}		// =24=
+  switch (baz) {		// =25=
+case 1:{
+#line 27
+    swit(0,0,1);		// =27=
+} break;
+case 2:{
+#line 27
+    swit(0,0,2);		// =27=
+} break;
+default:{
+#line 27
+    swit(0,0,baz);		// =27=
+} break;
+#line 29
+  }		// =29=
+#line 2 "./test.sub"
+  x1[0] += y2[0];		// =2=
+#line 2
+  x1[1] += y2[1];		// =2=
+#line 2
+  x1[2] += y2[2];		// =2=
+#line 2
+  x1[3] += y2[3];		// =2=
+#line 2
+  x1[4] += y2[4];		// =2=
+#line 2
+  x1[5] += y2[5];		// =2=
+#line 2
+  x1[6] += y2[6];		// =2=
+#line 2
+  x1[7] += y2[7];		// =2=
+#line 12 "test.in"
+Pair12 (2,2)		// =12=
+#line 17
+done with i=01		// =17=
+#line 12
+Pair12 (3,2)		// =12=
+#line 17
+done with i=02		// =17=
+#line 12
+Pair12 (4,2)		// =12=
+#line 17
+done with i=03		// =17=
+#line 12
+Pair12 (5,2)		// =12=
+#line 17
+done with i=04		// =17=
+#line 12
+Pair12 (6,2)		// =12=
+#line 12
+Pair12 (6,6)		// =12=
+#line 17
+done with i=05		// =17=
+#line 12
+Pair12 (7,2)		// =12=
+#line 12
+Pair12 (7,6)		// =12=
+#line 17
+done with i=06		// =17=
+#line 12
+Pair12 (8,2)		// =12=
+#line 12
+Pair12 (8,6)		// =12=
+#line 17
+done with i=07		// =17=
+#line 12
+Pair12 (9,2)		// =12=
+#line 12
+Pair12 (9,6)		// =12=
+#line 17
+done with i=08		// =17=
+#line 12
+Pair12 (10,2)		// =12=
+#line 12
+Pair12 (10,6)		// =12=
+#line 12
+Pair12 (10,A)		// =12=
+#line 17
+done with i=09		// =17=
+#line 12
+Pair12 (11,2)		// =12=
+#line 12
+Pair12 (11,6)		// =12=
+#line 12
+Pair12 (11,A)		// =12=
+#line 17
+done with i=0A		// =17=
+#line 12
+Pair12 (12,2)		// =12=
+#line 12
+Pair12 (12,6)		// =12=
+#line 12
+Pair12 (12,A)		// =12=
+#line 17
+done with i=0B		// =17=
+#line 12
+Pair12 (13,2)		// =12=
+#line 12
+Pair12 (13,6)		// =12=
+#line 12
+Pair12 (13,A)		// =12=
+#line 17
+done with i=0C		// =17=
+#line 12
+Pair12 (14,2)		// =12=
+#line 12
+Pair12 (14,6)		// =12=
+#line 12
+Pair12 (14,A)		// =12=
+#line 12
+Pair12 (14,E)		// =12=
+#line 17
+done with i=0D		// =17=
+#line 12
+Pair12 (15,2)		// =12=
+#line 12
+Pair12 (15,6)		// =12=
+#line 12
+Pair12 (15,A)		// =12=
+#line 12
+Pair12 (15,E)		// =12=
+#line 17
+done with i=0E		// =17=
+#line 12
+Pair12 (16,2)		// =12=
+#line 12
+Pair12 (16,6)		// =12=
+#line 12
+Pair12 (16,A)		// =12=
+#line 12
+Pair12 (16,E)		// =12=
+#line 17
+done with i=0F		// =17=
+#line 12
+Pair12 (17,2)		// =12=
+#line 12
+Pair12 (17,6)		// =12=
+#line 12
+Pair12 (17,A)		// =12=
+#line 12
+Pair12 (17,E)		// =12=
+#line 17
+done with i=10		// =17=
+#line 19
+{		// =19=
+if (baz == (1)) {
+#line 22
+    ifit(1,2,1);		// =22=
+} else
+if (baz == (2)) {
+#line 22
+    ifit(1,2,2);		// =22=
+} else
+{
+#line 22
+    ifit(1,2,baz);		// =22=
+}
+#line 24
+}		// =24=
+  switch (baz) {		// =25=
+case 1:{
+#line 27
+    swit(1,2,1);		// =27=
+} break;
+case 2:{
+#line 27
+    swit(1,2,2);		// =27=
+} break;
+default:{
+#line 27
+    swit(1,2,baz);		// =27=
+} break;
+#line 29
+  }		// =29=

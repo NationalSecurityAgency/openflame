@@ -1,0 +1,63 @@
+=pod
+
+=head1 NAME
+
+Loom_Execute - launch subtasks from a parallel task
+
+=head1 SYNOPSIS
+
+  #include <loom.h>
+
+  void Loom_Execute(void);
+
+=head1 DESCRIPTION
+
+B<Loom_Execute()> is a collective operation that can only be called from a
+parallel task, and must be called by every thread in that task.  It
+executes all the subtasks enqueued by threads in the task since their last
+call to B<Loom_Execute()>.  It waits until all
+the threads have entered B<Loom_Execute()>; then it executes the subtasks
+and waits for them all to complete; and then it returns on all threads,
+resuming execution of the calling task.
+
+B<Loom_Execute()> has two phases.  First it executes all the subtasks, if
+any, enqueued by calls to C<loom_enqueue_serial()>,
+C<loom_enqueue_parallel()>, and C<loom_enqueue_tangled()>.  It executes
+each one in its own subwarp, which is serial, parallel, or tangled,
+respectively.  The only guarantee about the ordering of these subtasks is
+that subtasks enqueued by the same thread will launch in the order in which
+they were enqueued.  If the task that calls B<Loom_Execute()> has
+a team size greater than 1, then each of the subwarps will
+consist of a union of teams, with some threads idled if the number of
+threads in the subwarp is not a multiple of the team size.  For more
+information about teams, see L<loom_begin_pattern()|loom_pattern>.
+
+The second phase begins after all the subtasks executed in the first phase
+are complete.  In this phase, the parallel warp is temporarily converted to
+a tangled warp with no teams (or equivalently with team size 1), and all
+the subtasks previously enqueued by C<loom_ravel()> are executed in this
+tangled warp, concurrently and/or in arbitrary order.  Once they are all
+complete, the warp becomes parallel again, and B<Loom_Execute()> returns.
+This second phase is skipped entirely if no subtasks were enqueued via
+C<loom_ravel()>.
+
+=head1 SEE ALSO
+
+L<loom_begin_pattern(3)|loom_pattern>,
+L<loom_get_result(3)|loom_get_result>,
+L<loom_enqueue_serial(3)|loom_enqueue>,
+L<loom_enqueue_parallel(3)|loom_enqueue>,
+L<loom_enqueue_tangled(3)|loom_enqueue>,
+L<loom_ravel(3)|loom_enqueue>,
+L<Loom_Split(3)|loom_split>,
+L<loom(7)|loom>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

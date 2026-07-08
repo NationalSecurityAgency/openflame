@@ -1,0 +1,230 @@
+/**
+ * \mainpage Heap Package
+ *
+ * \section Purpose
+ *
+ * \ref heap and \ref flat-heap provide C++ like templates for instantiating
+ * heaps in C code.  A heap manages objects with an associated score,
+ * keeping the most desirable top-N results.  
+ *
+ * The \ref heap API separates a heap entry into score and index.  
+ *
+ * The \ref flat-heap API uses a monolithic heap entry.
+ *
+ * <HR>
+ *
+ * \section heap heap.h 
+ *
+ * A heap entry consists of a score and associated index.  User code
+ * first defines several parameters before including \ref heap and those
+ * definitions determine the score type, the index type, and the score
+ * comparison function.  Each heap type has a unique prefix so \ref heap
+ * can be used multiple times in the same source file.
+ *
+ * \subsection api API
+ *
+ * After the following sequence of defines and include, the heap type
+ * 'example_heap_t' and a set of functions to manipulate the heap are
+ * available.
+ *
+ * \code
+ * typedef struct index_t { uint64_t value; uint64_t id; } index_t;
+ *
+ * #define  HEAP_NAME                         example
+ * #define  example_HEAP_INDEX                index_t
+ * #define  example_HEAP_SCORE                double
+ * #define  example_HEAP_INIT                -INFINITY
+ * #define  example_HEAP_COMPARE(A, B)        ((A) < (B))
+ * #include "heap.h"
+ * \endcode
+ *
+ * See \ref heap-api.c for documentation of the heap functions.
+ *
+ * It is also possible to break ties on score using the index,
+ * by defining the symbol HEAP_SORT_ON_INDEX.  This option is useful
+ * for ensuring deterministic behavior when values with the same score
+ * are inserted into the heap in a random order.  With this option set,
+ * entries are still compared primarily by their scores; the index
+ * values get involved only when scores are equal.  To use this feature,
+ * two comparison functions must be defined.  See section \ref compare
+ * for a description of the differences between HEAP_COMPARE and
+ * HEAP_COMPARE_SCORE.
+ *
+ * \code
+ * typedef struct index_t { uint64_t value; uint64_t id; } index_t;
+ *
+ * #define  HEAP_NAME                         example
+ * #define  HEAP_SORT_ON_INDEX
+ * #define  example_HEAP_INDEX                index_t
+ * #define  example_HEAP_SCORE                double
+ * #define  example_HEAP_INIT                -INFINITY
+ * #define  example_HEAP_COMPARE_SCORE(A, B)  (ABS(B) - ABS(A))
+ * #define  example_HEAP_COMPARE_INDEX(A, B)  ((B) - (A))
+ * #include "heap.h"
+ * \endcode
+ *
+ * \subsection types Data Types
+ *
+ * HEAP_INDEX and HEAP_SCORE can be any data type but keep in mind that
+ * \ref heap copies each value/object.  So if HEAP_INDEX is a struct, then
+ * every heap insert will incur the overhead of copying, on average,
+ * log(heap_size) structs.  On the other hand, if HEAP_INDEX is a
+ * pointer, then the user code must carefully management the allocated
+ * memory.  For example, if the only instance of the pointer is stored
+ * in the heap and a heap insert causes an entry to be fall off the
+ * heap, then the pointer is lost and the associated memory to the
+ * pointer would not be freed.
+ *
+ * \subsection compare Comparison Macros
+ *
+ * Although HEAP_COMPARE and HEAP_COMPARE_SCORE are both macros for
+ * comparing scores, they are fundamentally different.  The result of
+ * HEAP_COMPARE(A, B) is a boolean value; false means A is more
+ * favorable and true means B is more favorable.  The result of
+ * HEAP_COMPARE_SCORE(A, B) is a number; zero means A and B tie, less
+ * than zero means A is more favorable, and greater than zero means B is
+ * more favorable.  HEAP_COMPARE_INDEX(A, B) is similar with values less
+ * than zero, zero, and greater than zero.
+ *
+ * To illustrate, here is HEAP_COMPARE for three common heap types,
+ * which retain the lowest scores, highest scores, and scores of
+ * largest absolute value, respectively:
+ *
+ * \code
+ * #define  ABS(A) ((A) < 0 ? (-A) : (A))
+ *
+ * #define  min_HEAP_COMPARE(A,B)  ((A) > (B))
+ * #define  max_HEAP_COMPARE(A,B)  ((A) < (B))
+ * #define  abs_HEAP_COMPARE(A,B)  (ABS(A) < ABS(B))
+ * \endcode
+ *
+ * But with HEAP_SORT_ON_INDEX defined, these macros become (assuming
+ * the score type is a signed number):
+ *
+ * \code
+ * #define  ABS(A) ((A) < 0 ? (-A) : (A))
+ *
+ * #define  min_HEAP_COMPARE_SCORE(A,B)  (((A) > (B)) - ((A) < (B)))
+ * #define  max_HEAP_COMPARE_SCORE(A,B)  (((A) < (B)) - ((A) > (B)))
+ * #define  abs_HEAP_COMPARE_SCORE(A,B)  (ABS(B) - ABS(A))
+ * \endcode
+ *
+ * You may be tempted to abbreviate min_HEAP_COMPARE_SCORE(A,B) to
+ * ((A) - (B)), or max_HEAP_COMPARE_SCORE(A,B) to ((B) - (A)),
+ * but beware: if the range of scores is large, then the subtraction
+ * can overflow, in which case the result is undefined and the heap
+ * will not work.  This error is likely to occur if min_HEAP_INIT is
+ * the largest value of an integral type or if max_HEAP_INIT is the
+ * smallest value of an integral type.  (The above definition of
+ * abs_HEAP_COMPARE_SCORE is safe as long as abs_HEAP_INIT is
+ * nonnegative.  Floating-point subtraction is also safe due to
+ * the defined behavior of +infinity and -infinity.)
+ *
+ * Similarly, for HEAP_COMPARE_INDEX, to make lower index values more
+ * favorable if the index is an unsigned value, use
+ *
+ * \code
+ * #define abs_HEAP_COMPARE_INDEX(A,B) ((int64_t) ((A) - (B)))
+ * \endcode
+ * 
+ * For all of these comparisons, if score or index are a non-numeric
+ * type, then these definitions are more complex and the specifics
+ * depend on the type and the nature of the comparison.
+ *
+ * \subsection example Examples
+ *
+ * See \ref min-heap.c "min-heap.c", \ref min-heap-index.c
+ * "min-heap-index.c", \ref max-heap.c "max-heap.c", \ref
+ * max-heap-index.c "max-heap-index.c", \ref abs-heap.c "abs-heap.c",
+ * and \ref abs-heap-index.c "abs-heap-index.c" for more examples.
+ *
+ * <HR>
+ *
+ * \section flat-heap flat-heap.h
+ *
+ * A flat-heap entry is a user defined struct.  User code defines
+ * serveral macros to configure the heap and then includes \ref
+ * flat-heap.  Each heap has a unique prefix, so \ref flat-heap can be
+ * used multiple times in the same project.
+ *
+ * \section flat-api API
+ *
+ * To instantiate a flat-heap, define the following macros and include
+ * "flat-heap.h".
+ *
+ * \code
+ * typedef struct entry_t { int score; char tag[16]; } entry_t;
+ *
+ * #define HEAP_NAME                 example
+ * #define example_HEAP_ENTRY        entry_t
+ * #define example_HEAP_INIT         (entry_t){0} 
+ * #define example_HEAP_COMPARE(A,B) (A.score < B.score)
+ * #include "flat-heap.h"
+ * \endcode
+ *
+ * See \ref flat-heap-api.c for documentation of the heap functions.
+ *
+ * \section flat-compare Compare Macro
+ *
+ * HEAP_COMPARE(A,B) is the macro that determines the heap order. If
+ * A is more favorable, return False.  If B is more favorable, return
+ * True.
+ *
+ * Equivalently, treat (A,B) as a two long tuple and HEAP_COMPARE(A,B)
+ * returns the index of the more favorable heap entry.
+ *
+ * \section flat-example Examples
+ *
+ * See \ref min-flat.c, \ref max-flat.c, and \ref abs-flat.c for
+ * examples.
+ *
+ * \section flat-note Implementation Note -- Hiding the heap size
+ *
+ * The flat-heap API enables client code to access the object returned
+ * from the create function as an array of structs.  Internally, flat-heap
+ * requires the heap size.  To meet both of these goals, the flat-heap
+ * create function allocates a longer array of structs than heap size, 
+ * stores extra heap data in the beginning of the array, and returns to the
+ * user a pointer to some offset into the array.
+ *
+ * Care is taken to allow for client structs with size smaller than 
+ * 16-bytes (the bytes required to store hidden heap data) and to maintain proper 
+ * alignment. A union of the heap entry type and a struct containing 2 size_t 
+ * values is placed before the array of client structs.
+ *
+ * A union guarantees that the first element in the allocated block
+ * of memory is large enough to hold heap size (N) and a heap insert counter (I)
+ * as well as respect the alignment of the client struct.
+ *
+ * \snippet example/flat-heap-api.c union
+ *
+ * Internally, flat-heap uses a -1 offset from the client pointer
+ * to access the heap size (N).
+ *
+ * \snippet example/flat-heap-api.c size
+ *
+ * During creation, flat-heap requests enough memory to hold an array
+ * of client structs plus one union.  The client is given the pointer
+ * to the first client struct.
+ *
+ * \snippet example/flat-heap-api.c allocate
+ *
+ * Because the return value of the create function is not the beginning
+ * of an allocated block of memory, the flat-heap destroy function must
+ * be used to free a flat-heap.
+ *
+ * <HR>
+ **/
+
+/**
+ * \example min-heap.c
+ * \example min-heap-index.c
+ * \example max-heap.c
+ * \example max-heap-index.c
+ * \example abs-heap.c 
+ * \example abs-heap-index.c 
+ * \example min-flat.c
+ * \example max-flat.c
+ * \example abs-flat.c
+ **/
+

@@ -1,0 +1,181 @@
+=pod
+
+=head1 NAME
+
+mpp_buffered_broadcastmem, mpp_buffered_broadcast_string, mpp_buffered_collect,
+mpp_buffered_distribute, mpp_buffered_send_recv - collective data movement in 
+non-symmetric memory
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ int   mpp_buffered_broadcastmem (void *dst, size_t nbytes, int root);
+ size_t mpp_buffered_broadcast_string (char *str, int root);
+ ssize_t mpp_buffered_collect (void *dst, size_t dst_nbytes,
+                               const void *src, size_t src_nbytes, int root);
+ ssize_t mpp_buffered_distribute (void *dst, size_t dst_nbytes,
+                                  void *src, size_t src_nbytes, int root);
+ ssize_t mpp_buffered_send_recv (void *dst, void *src, ssize_t nbytes,
+                                 int remote_pe);
+
+=head1 DESCRIPTION
+
+B<mpp_buffered_broadcastmem> performs a broadcast of I<nbytes> bytes from
+a non-symmetric location. In general this will be slower than
+C<mpp_broadcastmem> since it must perform additional copies in and out of
+a symmetric workspace owned by the library. But it is provided
+for convenience in cases that do not require maximum performance. Furthermore,
+B<mpp_buffered_broadcastmem> has a special feature where an arbitrary
+subset of the PEs (other than I<root>) can pass NULL as I<dst>.
+In this case only PEs with non-NULL I<dst> will receive the broadcast data.
+
+B<mpp_buffered_broadcast_string> performs a broadcast of the
+NULL-terminated string I<str> on PE I<root> to all other PEs. The
+pointer I<str> need not be symmetric, but it must be large enough to
+hold the resulting NULL-terminated string.
+
+B<mpp_buffered_collect> collects (in PE order) a varying amount of
+data from each PE and delivers it to the location I<dst> on the PE
+I<root>. The inputs are given on each PE by I<src> and
+I<src_nbytes>. The number of bytes gathered from each PE need not be
+constant. If I<dst_nbytes> is not large enough to hold the
+concatenation of the sources, then truncation will occur.
+
+B<mpp_buffered_distribute> distributes (in PE order) varying amounts
+of data across the I<dst> locations on each PE. The address and size
+of each destination is specified by I<dst> and I<dst_nbytes>. There
+will be truncation (in the sense that not all input bytes are
+distributed) if the union of the destination buffers is smaller than
+the source buffer on PE I<root>. If more destination space is
+available the algorithm gives preference to lower PEs, e.g. PE 0's
+buffer will be completely filled before any data is given to PE 1.
+
+B<mpp_buffered_send_recv> is a complex collective that allows for
+pairing PEs such that each sending PE transmits I<nbytes> of data in
+array I<src> to array I<dst> on the receiving PE.  Note that a given
+PE can only be in one of four states for the call:
+
+ sender    - valid src, dst==NULL, nbytes >= 0
+ receiver  - valid dst, src==NULL, nbytes >= 0
+ both      - src, dst valid, nbytes >= 0, remote_pe==MY_PROC
+ no-op     - either nbytes < 0 or remote_pe invalid
+
+For any given send/recv pair, it is allowed for the receiver to have
+less space than the sender requires.  In that case the received data
+is simply truncated to the amount that can fit on the receiver.
+
+All these functions synchronize before initiating communication, so it is
+not necessary to invoke C<mpp_barrier()> before calling them.
+
+=head1 RETURN VALUES
+
+B<mpp_buffered_broadcastmem> returns the number of iterations used to
+perform the broadcast. Each iteration involves a copy to a private
+symmetric workspace, followed by a broadcast, and then a copy
+back.  A positive return value implies success.
+
+B<mpp_buffered_broadcast_string> returns the string length of the
+resulting string on every PE.
+
+B<mpp_buffered_collect> returns (on every PE) the total number of bytes
+delivered to PE I<root>, or a negative value on error. A user can
+determine whether truncation occurred by summing I<src_nbytes> across PEs
+(e.g., using C<mpp_accum_long>) and comparing that result to the value
+returned by B<mpp_buffered_collect>.
+
+B<mpp_buffered_distribute> returns (on every PE) the number of bytes
+distributed to that PE by PE I<root>, or a negative value on error.
+
+B<mpp_buffered_send_recv> returns a negative value on error.
+Otherwise on receiving PEs (including self-send/recv), the count of bytes
+delivered to the I<dst> buffer is returned.  If truncation has
+occurred this will be exactly the I<nbytes> value specified on the
+receiver.  On send-only and non-participating PEs, 0 is returned.
+
+=head1 NOTES
+
+For B<mpp_buffered_broadcastmem> and the I<dst>==C<NULL> feature, note
+that the implementation still broadcasts data to everyone, since it
+relies on a broadcast feature in the underlying comms library.  It's
+just that the data is not copied on a PE when I<dst>==C<NULL>.  So one
+still pays the cost of data transfer.
+
+For B<mpp_buffered_collect>, the values of I<dst> and I<dst_nbytes>
+are only used on the PE I<root>. Likewise for
+B<mpp_buffered_distribute>, the values of I<src> and I<src_nbytes> are
+only used on the PE I<root>.
+
+Like all mpp_utilV4 collectives, these routines are not
+thread-safe. It is the user's responsibility to ensure that only a
+single thread per PE is in a collective routine at any given time.
+
+Unlike most mpp_utilV4 collectives, these buffered routines do not
+require the inputs to be symmetric data objects.
+
+=head1 EXAMPLES
+
+The example below generates random data on each PE, sorts the data using
+USort, and gathers the four smallest items from each PE onto the root PE
+(PE zero in this example).
+
+  #include <stdint.h>
+  #include <assert.h>
+  #include "mpp_utilV4.h"
+  #include "usort.h"
+  #include "xorspp.h"
+
+  int main(int argc, char *argv[])
+  {
+    argc = mpp_util_init(argc, argv, mpp_init_null(0));// no threading
+
+    int64_t i, j;
+    long n = 1L << 20;
+    uint64_t *data = mpp_alloc(n * sizeof(uint64_t));
+
+    //fill with random64-bit  data
+    xors_t rng = xors_init(123456, MY_PROC);
+    for (i = 0; i < n; i++)
+      data[i] = xorspp(&rng);
+
+    //sort the data as 64-bit integers
+    usort(data, n, 0, 63);
+
+    //gather the smallest m items from each PE on the root PE
+    const int root = 0;
+    int64_t m = 4;
+    uint64_t *results = NULL;
+    if (MY_PROC == root)
+      results = malloc(m * PROCS * sizeof(uint64_t));
+
+    int64_t bytes_received = mpp_buffered_collect(results,
+						  m * PROCS * sizeof(uint64_t),
+						  data,
+						  m * sizeof(uint64_t),
+						  root);
+    //we should not drop anything in this case
+    mpp_assert(bytes_received == (m * PROCS * sizeof(uint64_t)));
+
+    //on root PE print out the gathered data from each PE
+    if (MY_PROC == root) {
+      for(i = 0; i < PROCS; i++)
+        for(j = 0; j < m; j++)
+	  mprint_np(root, 0, "PE %4ld item %2ld :: %016lx\n", i, j, results[i * m + j]);
+
+      free(results);
+    }
+
+    mpp_util_fin();
+  }
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_broadcast(3)|mpp4_broadcast>,
+L<mpp4_reduce(3)|mpp4_reduce>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

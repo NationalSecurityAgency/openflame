@@ -1,0 +1,45 @@
+=pod
+
+=head1 NAME
+
+convey_error_string - translate an error code into an immutable string
+
+=head1 SYNOPSIS
+
+  #include <convey.h>
+
+  const char* convey_error_string(convey_t* c, int error);
+
+=head1 DESCRIPTION
+
+Given a conveyor I<c> and a negative value I<error> returned by one of that
+conveyor's methods, B<convey_error_string()> returns a pointer to an
+immutable string that describes the error.
+
+Currently the conveyor I<c> does not affect the result, and may be C<NULL>.
+But if a future conveyor has a nonstandard error return value, passing that
+value to B<convey_error_string()> with I<c> being C<NULL> will yield the
+string "unknown error".
+
+=head1 RETURN VALUE
+
+A pointer to an immutable string.  Some non-C<NULL> string will be returned
+even if I<error> is nonnegative.
+
+=head1 ERRORS
+
+None.
+
+=head1 SEE ALSO
+
+L<conveyors(7)|conveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

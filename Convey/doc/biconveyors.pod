@@ -1,0 +1,104 @@
+=pod
+
+=head1 NAME
+
+biconveyors - for massively parallel queries and replies
+
+=head1 DESCRIPTION
+
+A biconveyor is a kind of bidirectional L<conveyor|conveyors>.  If a
+conveyor is a way to implement active messages, then a biconveyor is a way
+to implement active messages with replies.
+
+Client code can use a biconveyor to push queries to remote processes and to
+pull replies.  Each query gives rise to exactly one reply, which returns to
+the process that pushed the query.  Replies are pulled in the order that
+the corresponding queries were pushed.  Every biconveyor "session", bounded
+by calls to C<biconvey_begin()> and C<biconvey_reset()>, specifies a
+mechanism to compute the reply to each query.  As with a conveyor, pushes
+and pulls can fail, so they must be placed in a loop with calls to the
+C<biconvey_advance()> operation.
+
+There are no elastic biconveyors as yet; the queries and replies in
+a session must have fixed size.
+
+A biconveyor is guaranteed to make progress as long as every participating
+process continues to make calls to C<biconvey_advance()>.  Under this
+condition, the reply to every pushed query will eventually become available
+to be pulled.  Processes need not perform either pushes or pulls to ensure
+progress; thus all biconveyors are "steady".
+
+Biconveyors are built from conveyors.  To conserve resources in an
+application that uses both biconveyors and conveyors, one can borrow
+a conveyor from an otherwise idle biconveyor.
+
+=head1 EXAMPLES
+
+The following code demonstrates an especially simple use of a biconveyor:
+to gather values from an array whose elements are
+distributed across processes in round-robin fashion.  In this example,
+indices and elements are of type C<long>.  For simplicity, all error
+checking is omitted.
+
+First we create a biconveyor and initiate a session.  The C<lookup>
+function will be shown later, and I<source> points to the local slice
+of the distributed array.
+
+    biconvey_t* bike = biconvey_new(SIZE_MAX, 0, NULL, convey_opt_ALERT);
+    biconvey_begin(bike, sizeof(long), sizeof(long), &lookup, source);
+
+Then we push I<n> queries from the local array I<index> and pull I<n>
+replies into the local array I<target>, using the following loop nest.
+
+    long i = 0, j = 0;
+    while (biconvey_advance(bike, i == n)) {
+      for (; i < n; i++) {
+        long query = index[i] / n_procs;
+        long pe = index[i] % n_procs;
+        if (! biconvey_push(bike, &query, pe))
+          break;
+      }
+      while (biconvey_pull(bike, &target[j]))
+        j++;
+    }
+
+Finally, we can reset and/or destroy the biconveyor with the following
+calls.
+
+    biconvey_reset(bike);
+    biconvey_free(bike);
+
+The function C<lookup()> must currently be written as follows, because
+its I<query> and I<reply> arguments may not be properly aligned for
+type C<long>.
+
+    static void
+    lookup(const void* query, void* reply, void* context)
+    {
+      long* source = context;
+      long local;
+      memcpy(&local, query, sizeof(long));
+      memcpy(reply, &source[local], sizeof(long));
+    }
+
+=head1 SEE ALSO
+
+L<biconvey_advance(3)|biconvey_advance>,
+L<biconvey_begin(3)|biconvey_begin>,
+L<biconvey_borrow(3)|biconvey_borrow>,
+L<biconvey_free(3)|biconvey_free>,
+L<biconvey_new(3)|biconvey_new>,
+L<biconvey_pull(3)|biconvey_pull>,
+L<biconvey_push(3)|biconvey_push>,
+L<biconvey_reset(3)|biconvey_reset>,
+L<conveyors(7)|conveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

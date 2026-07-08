@@ -1,0 +1,30 @@
+Top of file
+#encase "test.def"  // global definitions
+After global defs
+#defcases (Foo,Bar) = (0,0), \  // comment
+                      (1,2)     // another comment
+# encase "test.sub"  // subsidiary file
+# hexloop I = 1, \
+              MAXLOOP  // why not?
+#  Loop J = 0, 0x##I - 1, 4
+#   calc Imore = 0x##I + Foo
+#    hexcalc Jmore = (J + Bar)
+Pair##Foo####Bar (Imore,Jmore)
+#    endcalc 
+#   endcalc \
+// nothing here
+#  Endloop
+done with i=I
+# endloop
+{
+# ifcases baz \
+= 1, 2, baz
+    ifit(Foo,Bar,baz);
+# endcases
+}
+  switch (baz) {
+# swcases baz = 1, 2, baz
+    swit(Foo,Bar,baz);
+# endcases
+  }
+#endcases

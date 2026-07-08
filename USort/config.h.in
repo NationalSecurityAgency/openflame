@@ -1,0 +1,7 @@
+#define VERSION "@PROJECT_VERSION@"
+
+#define CACHE_KB @USORT_CACHEKB@
+
+#cmakedefine01 ENABLE_PARALLEL
+#cmakedefine01 ENABLE_PROFILING
+#cmakedefine01 HAVE_PTHREAD

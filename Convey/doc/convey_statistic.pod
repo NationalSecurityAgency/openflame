@@ -1,0 +1,104 @@
+=pod
+
+=head1 NAME
+
+convey_statistic - retrieve accumulated counts of conveyor operations
+
+=head1 SYNOPSIS
+
+  #include <convey.h>
+
+  int64_t convey_statistic(convey_t* c, int which);
+
+=head1 DESCRIPTION
+
+A call to B<convey_statistic()> retrieves one of a fixed set of statistics
+that conveyors may track, as determined by the I<which> argument.  Each
+statistic is local to the calling process, not aggregated across processes.
+Some statistics are cleared by C<convey_reset()>, while others accumulate
+over the lifetime of the conveyor.  For the latter type, if the state of
+the conveyor is not 'dormant', then the statistic may not be up to date.
+
+=head1 OPTIONS
+
+The recognized values of I<which> come from the C<enum convey_statistic>
+type.  All the values described below refer to counts since the last call
+to C<convey_reset()>, or if no such call has happened, then since the
+conveyor was created.  To get lifetime statistics, add B<convey_CUMULATIVE>
+to the I<which> value.
+
+=over
+
+=item B<convey_BEGINS>
+
+The number of calls to C<convey_begin()>, which should be 0 or 1.
+
+=item B<convey_PUSHES>
+
+The number of successful calls to C<convey_push()> and C<convey_epush()>:
+those that returned C<convey_OK>.
+
+=item B<convey_PULLS>
+
+The number of successful calls to C<convey_pull()>, C<convey_apull()>,
+and C<convey_epull()>: those that returned C<convey_OK> or a non-C<NULL>
+pointer.
+
+=item B<convey_UNPULLS>
+
+The number of successful calls to C<convey_unpull()>: those that
+returned C<convey_OK>.
+
+=item B<convey_ADVANCES>
+
+The number of calls to C<convey_advance()>, regardless of their outcome.
+
+=item B<convey_COMMS>
+
+The number of point-to-point sends of buffers on "remote" hops.  This count
+excludes communication mechanisms restricted to local groups (that is,
+local hops), but it includes transfers from a process to itself that use
+the general mechanism for remote transfers.
+
+=item B<convey_SYNCS>
+
+The number of synchronization operations, such as barrier, fence, or quiet,
+performed in support of remote hops.
+
+=item B<convey_BYTES>
+
+The total number of bytes sent by this process on remote hops, which
+includes payload (item) bytes, routing tags, and header bytes used
+by conveyors, but not any bytes added by lower-level protocols.
+
+=back
+
+=head1 RETURN VALUE
+
+The values of statistics are always nonnegative.  A return value of -1
+means that the conveyor does not track the requested statistic.
+
+=head1 ERRORS
+
+None.
+
+=head1 SEE ALSO
+
+L<convey_advance(3)|convey_advance>,
+L<convey_begin(3)|convey_begin>,
+L<convey_features(3)|convey_features>,
+L<convey_parameter(3)|convey_parameter>,
+L<convey_pull(3)|convey_pull>,
+L<convey_push(3)|convey_push>,
+L<convey_unpull(3)|convey_unpull>,
+L<conveyors(7)|conveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

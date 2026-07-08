@@ -1,0 +1,320 @@
+=pod
+
+=head1 NAME
+
+bitops.h - bit manipulation and other low-level operations
+
+=head1 SYNOPSIS
+
+ #include <bitops.h>
+
+=head2 Static inline functions
+
+  int64_t  _popcnt         (uint64_t x)
+  int64_t  _poppar         (uint64_t x);
+  int64_t  _leadz          (uint64_t x);
+  int64_t  _trailz         (uint64_t x);
+  uint64_t _int_mult_upper (uint64_t x, uint64_t y);
+  uint64_t _rtc            (void);
+  uint64_t _byteswap64     (uint64_t x);
+  uint32_t _byteswap32     (uint32_t x);
+  uint64_t _reverse64      (uint64_t x);
+  uint64_t _gen_bitrev     (uint64_t x, int c);
+
+  uint64_t _divbymul63     (uint64_t numerator, divbymul_t div);
+
+  uint64_t brand           (brand_t *br);
+  double   dbrand          (brand_t *br);
+
+  On x86_64 with BMI2:
+  uint64_t _pext          (uint64_t x, uint64_t m)
+  uint64_t _pdep          (uint64_t x, uint64_t m)
+
+=head2 Static functions
+
+  int64_t  _divbymul_prep  (uint64_t divisor, divbymul_t *div);
+
+  void     brand_init      (brand_t *br, uint64_t seed);
+
+  double   btimer_wall     (void);
+  btimer_t btimer_init     (void);
+  double   btimer_elapsed  (btimer_t *bt);
+  double   btimer_update   (btimer_t *bt);
+
+  vtimer_t vtimer_create   (int n_timers);
+  void vtimer_start        (vtimer_t *t, int idx);
+  void vtimer_update       (vtimer_t *t, int idx);
+  void vtimer_update_last  (vtimer_t *t);
+  void vtimer_switch       (vtimer_t *t, int idx)
+  void vtimer_report       (vtimer_t *t, FILE *fp, const char *prefix);
+  void vtimer_destroy      (vtimer_t *t);
+  void vtimer_reset (vtimer_t *t, int idx);
+  void vtimer_reset_all (vtimer_t *t);
+
+  int      rand_get_system (uint64_t out[], int count, int opt);
+  uint64_t rand_get1_system (int opt);
+
+  bo_range_t bo_range_split(const bo_range_t r, uint64_t id, uint64_t size);
+  bo_range_t bo_range_compute(uint64_t start, uint64_t stop, enum bo_range_type type,
+                              uint64_t id, uint64_t size);
+  bool bo_range_is_empty(const bo_range_t r);
+
+=head2 Macros
+
+  _maskl(x)
+  _maskr(x)
+  _mask(x)
+  _dshiftl(x,y,n)
+  _dshiftr(x,y,n)
+
+=head2 Prefetching macros
+
+  _prefetch(a)
+  _prefetch_f(a)
+  _prefetch_n(a)
+  _prefetch_x(a)
+  _prefetch_fn(a)
+  _prefetch_fx(a)
+  _prefetch_nx(a)
+  _prefetch_fnx(a)
+
+=head1 DESCRIPTION
+
+The B<bitops> header file provides optimized bit-fiddling intrinsics plus
+some other useful macros and functions as described below.  Unless otherwise
+specified, operations are on 64-bit words.
+
+=head2 Bit-fiddling functions:
+
+  _poppar     - parity of a word, [0,1]
+  _popcnt     - population count of a word, [0,64]
+  _leadz      - leading (high-order) zeroes of a word, [0,64]
+  _trailz     - trailing (low-order) zeroes of a word, [0,64]
+  _byteswap64 - swaps endianness of a single 64-bit item
+  _byteswap32 - swaps endianness of a single 32-bit item
+  _reverse64  - reverses all the bits of a 64-bit item
+  _gen_bitrev - performs a generalized bit reverse of a 64-bit word under the
+                control of a 6-bit mask. If the low order bit (0x1) of c is set then
+                adjacent bits are swapped, the next bit set (0x2) means adjacent pairs
+                of bits are swapped, etc.
+
+  On x86_64 machines with BMI2, _pext and _pdep perform parallel extract and
+  parallel deposit instructions, respectively.
+
+=head2 Macros:
+
+  _maskl(x)       - a left-justified mask of x=0-64 bits
+  _maskr(x)       - a right-justified mask of x=0-64 bits
+  _mask(x)        - if x <= 64, then _maskl(x); else _maskr(128-x)
+  _dshiftl(x,y,n) - left shift of y into x by n=0..64 bits
+  _dshiftr(x,y,n) - right shift of x into y by n=0..64 bits
+
+  Since the above are macros one should avoid side effects in their arguments.
+
+=head2 Multiply-high function (if available):
+
+  _int_mult_upper - returns the high 64-bit bits of
+                    an unsigned product 128-bit product
+
+=head2 Real-time clock function (if available):
+
+  uint64_t _rtc(void) - returns elapsed tick count
+
+=head2 Fast Pseudo-random Number Generator (PRNG)
+
+  brand_t br      - holds state for RNG
+  void brand_init - required call to initialize RNG with seed
+  uint64_t brand  - steps the RNG and returns 64 bits of random
+  double dbrand   - steps the RNG and returns uniform random in [0,1)
+
+  For typical use cases, it is recommended to use the newer L<xorspp> functions instead.
+
+=head2 Functions to get random values from the CPU or OS (for seeding PRNG, for instance)
+
+  rand_get_system  - returns count 64-bit seeds in out[] array according to the
+                     opt word.  Returns 0 on success, else -1.
+  rand_get1_system - As in rand_get_system but returns just a single 64-bit scalar.
+                     Abort()s on failure.
+
+  the possible opt values are:
+    rand_default - use rdrand if available, else try /dev/urandom
+    rand_use_any - use the first code path which is successful (try all if needed)
+
+  or the following can be or-ed together as bit-fields to be more specific:
+    rand_rdrand  - use Intel RDRAND feature, if available
+    rand_rdseed  - use Intel RDSEED feature, if available (slower)
+    rand_dev_urandom - read from /dev/urandom
+    rand_dev_random - read from /dev/random (Note: can block waiting for the OS to capture noise)
+
+=head2 Timing functions:
+
+  btimer_wall()    - returns (as double) secs since a fixed (but unknown) epoch
+  btimer_init()    - intializes and returns a btime_t structure
+  btimer_update()  - resets the timer and returns the elapsed time since
+                     initialization or the last reset
+  btimer_elapsed() - returns the elapsed time since initialization
+                     or the last reset
+
+  Note: btimer_wall() is the primitive upon which
+        the other three functions are built
+
+=head2 Array of timers:
+
+  The vtimer functions operate on arrays of btimers in a convenient way:
+
+  It's recommended that you use an enum to hold your timers. Functions like
+  vtimer_start and vtimer_switch are actually macros which will stringify your
+  (descriptive) enum name so that the reporting function can report by name
+  rather than just by index.  Here is a sample enum:
+
+  enum app_enum {
+    tm_setup, tm_phase1, tm_phase2, tm_finish,
+    tm_all
+  };
+
+  vtimer_create    - makes and returns the array of timers. In the example above,
+                     you'd call create with a value of tm_all to create 4 timers
+  void vtimer_destroy     - destroy (free) the timer object
+  void vtimer_start       - starts the specified timer
+  void vtimer_update      - makes an observation against the specified timer
+  void vtimer_update_last - makes an observation against the last timer started
+  void vtimer_switch      - combination of update_last and start
+  void vtimer_report      - report timing summary against all timers used
+  void vtimer_reset       - reset observations for the specified timer
+  void vtimer_reset_all   - reset observations for all timers
+
+=head2 Prefetching Macros:
+
+  _prefetch     - standard prefetch
+  _preftech_f   - faulting prefetch
+  _prefetch_n   - non-temporal prefetch
+  _prefetch_x   - exclusive prefetch
+  _prefetch_fn  - faulting, non-temporal prefetch
+  _prefetch_fx  - faulting, exclusive prefetch
+  _prefetch_nx  - non-temporal, exclusive prefetch
+  _prefetch_fnx - faulting, non-temporal, exclusive prefetch
+
+Certain machine (e.g. Itanium) support all these modes, but many do not.  The user can
+use the most appropriate macro for their code. If that precise functionality isn't
+available, then the header file will substitute a close relative.  For example it
+would automatically replace _prefetch_fx with _prefetch_x if the former isn't available.
+
+=head2 Functions that partition (split) a contiguous interval:
+
+  enum bo_range_type { BO_RANGE_HALFOPEN = 0, BO_RANGE_CLOSED = 1 };
+  typedef struct {
+    uint64_t start;
+    uint64_t stop;
+    enum bo_range_type type;
+  } bo_range_t;
+
+  bo_range_t bo_range_split(const bo_range_t r, uint64_t id, uint64_t size);
+  bo_range_t bo_range_compute(uint64_t start, uint64_t stop, enum bo_range_type type,
+                              uint64_t id, uint64_t size);
+  bool bo_range_is_empty(const bo_range_t r);
+
+These functions partition (split) a contiguous
+interval with integer bounds. Two interval types are supported: [a,b)
+(BO_RANGE_HALFOPEN) and [a,b] (BO_RANGE_CLOSED). The returned interval
+is always of the same type as the original one to be split. Two styles
+of splitting functions are provided, B<bo_range_split>, where the
+interval to be split is given by a single I<bo_range_t> argument and
+B<bo_range_compute>, where the interval to be split is given by the
+I<start>, I<stop> and I<type> arguments.
+
+The original interval is split (as evenly as possible) into I<size>
+components where the specific sub-interval returned is specified by
+the I<id> value, 0 <= I<id> < I<size>. The sizes of the returned
+sub-interval will be identical if and only if I<size> divides the
+number of integers in the original interval. Otherwise, say the
+remainder after division is given by r, then the sub-intervals with
+I<id> in the range 0 <= I<id> < r will each have 1 additional element.
+
+The function B<bo_range_is_empty> is a convenience function to
+determine if an interval contains no integral values. This is
+equivalent to (start >= stop) in the half-open case, and to
+(start > stop) in the closed case.
+
+=head1 NOTES
+
+1. Summary of recommended compiler and linker options:
+
+  CFLAGS:
+     recommended:  -std=gnu99 or -std=gnu11
+     alternate:    -std=c99 or -std=c11 and -D_POSIX_C_SOURCE=199309L
+
+  LIBS:
+    -lrt
+
+2. The fast code here depends on either compiler intrinsics or inline assembly.
+Some compilers may need special CFLAGS to enable these features.  For instance
+with GCC one should use -std=gnu99 so that GNU extensions are allowed.
+If you have trouble compiling check the documentation for the compiler to see
+how to enable such intrinsics or extensions.
+
+3. Use of the timing routines (_rtc* and btimer*) may require the librt
+library (-lrt).  btimer now uses clock_gettime(CLOCK_MONOTONIC) which is
+a monotonic timer with no particular starting epoch (e.g. starts at 0
+when the machine boots).  For this reason it is recommended that users only
+compute time differences (e.g. by B<btimer_update> and B<btimer_elapsed>),
+rather than trying to use absolute values returned by B<btimer_wall>.
+
+4. The most performance-critical of these functions tend to be
+_popcnt, _poppar, _leadz, and _trailz. The latest release of this
+header uses the compiler target information to choose the fastest
+code sequence. On Cray systems their PrgEnv module will typically set the
+target for you. On other machines you should set the target by, for
+instance:
+
+  gcc: -march=native
+
+  icc: -xHost
+
+In addition, for _popcnt, you can force use of
+fast inline assembly by compiling with -DBITOPS_HW_POPCNT, which is
+compatible with all modern AMD and Intel x86 CPUs. It's fine
+to set this in addition to a particular compiler target, in fact that
+would be the generally recommended approach.  Note that _poppar and
+_trailz are computed using _popcnt so those functions are affected
+too.
+
+The fast _leadz code for x86 uses the LZCNT instruction
+which was added by AMD. Unfortuantely Intel only supports this
+instruction starting with the Haswell CPU (which we detect by #if
+__AVX2__). Even worse, older Intel CPUs will execute LZCNT but give an
+incorrect result. So it's very important to set your target correctly
+during compilation and to _never_ move optimized code from AMD to
+pre-Haswell Intel. If you compile without a specific target you get
+correct but slower code.
+
+To summarize the guidance:
+
+  For Cray binaries              use their PrgEnv
+  Optimized on other platforms   gcc -march=native, icc -xHost, etc.
+  Generic code                   no additional flags needed
+
+It's safe, except on old x86 CPUs, to add -DBITOPS_HW_POPCNT as well.
+But it isn't needed for performance when the compiler target is set--
+either by Cray PrgEnv or by the user.
+
+Finally, if you want full control over _leadz on x86 you can
+specifically call _fast_leadz (uses LZCNT instruction) or _safe_leadz
+(uses BSR and CMOVZ).  Only folks who need this level of control
+should call these functions directly.
+
+
+=head1 EXAMPLES
+
+TODO
+
+=head1 SEE ALSO
+
+L<micro64(3)|micro64>
+L<multisort(3)|multisort>
+L<xorspp(3)|xorspp>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

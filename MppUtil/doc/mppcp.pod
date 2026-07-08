@@ -1,0 +1,66 @@
+=pod
+
+=head1 NAME
+
+mppcp - use multiple PEs to copy a large file
+
+=head1 SYNOPSIS
+
+ mppcp [options] -s src_path -d dst_path
+
+=head1 DESCRIPTION
+
+The B<mppcp> program copies a single large file from I<src_path> to
+I<dst_path> using multiple PEs.
+
+=head1 OPTIONS
+
+When an option value is marked with an asterisk (*), it means that
+the value is measured in bytes and accepts an optional suffix:
+
+  {k, m, g, t, p} for 1024^{1,2,3,4,5}
+  {K, M, G, T, P} for 1000^{1,2,3,4,5}
+
+For instance, C<1g> would mean 1 GiB or 1,073,741,824 bytes.
+
+=over
+
+=item B<-c> I<chunk_size>*
+
+Set the size of individual contiguous chunks assigned to PEs.
+This option also sets the maximum size of reads and writes.
+The default I<chunk_size> is 128 MiB.
+
+=item B<-h>
+
+Just print a help message and exit.
+
+=item B<-i> I<offset>*
+
+Begin the copy I<offset> bytes into the file.  This option can be used to
+restart a partially finished copy operation, for instance.
+
+=item B<-R>
+
+Do the setup and reading, but don't write any output.  In this case the
+B<-d> option is unnecessary and is ignored.
+
+=item B<-t>
+
+Just examine the input file and output path; don't read or write
+anything.
+
+=item B<-W> I<size>*
+
+Ignore the input file and simply write a large random file of the given
+I<size>.  This option allows one to discover how quickly writes are
+performed with the given number of PEs, output filesystem, chunk size, etc.
+When B<-W> is given, the B<-s> option is unnecessary and is ignored.
+
+=back
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

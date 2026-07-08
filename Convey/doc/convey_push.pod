@@ -1,0 +1,98 @@
+=pod
+
+=head1 NAME
+
+convey_push, convey_epush - try to enqueue an item for delivery
+
+=head1 SYNOPSIS
+
+  #include <convey.h>
+
+  int convey_push(convey_t* c, const void* item, int64_t pe);
+  int convey_epush(convey_t* c, size_t bytes, const void* item, int64_t pe);
+
+=head1 DESCRIPTION
+
+These functions attempt to enqueue the given item for delivery to the given
+PE (which means rank in the MPI case).  The PE number is relative to the
+communicator used to construct the conveyor.  These operations are legal
+only if the local state of the conveyor I<c> is 'working', which means
+that a communication session has been started by C<convey_begin()> and this
+process has not subsequently called C<convey_advance()> with second
+argument I<done> = C<true> (asserting that no further pushes will happen).
+
+For B<convey_push()>, the number of bytes in I<item> is the I<item_bytes>
+argument to the preceding C<convey_begin()>.  The function
+B<convey_epush()> is used to send an item of size I<bytes> through an
+elastic conveyor.  It fails and returns a negative value if the conveyor is
+not elastic or if I<bytes> is greater than the conveyor's maximum item
+size.  Items of size zero (I<bytes> == 0) are permitted, and will be
+delivered.
+
+Barring errors like these, and provided that all processes involved in the
+conveyor continue to call C<convey_advance()> and make pull attempts, the
+function B<convey_push()> or B<convey_epush()> will eventually succeed.  If
+the return value is C<convey_OK>, then the item has been copied into the
+conveyor's internal storage.
+
+=head1 RETURN VALUE
+
+The return value is C<convey_OK> (positive) on success, or C<convey_FAIL>
+(zero) if the item could not be pushed (due to lack of buffer space).  A
+negative return value means that the function was used incorrectly, e.g.,
+the I<pe> argument was out of range, or an internal error occurred.
+
+=head1 ERRORS
+
+At present the constants that define negative return values are not
+exposed, but one can call C<convey_error_string()> to convert an error code
+to a string for printing.  The error conditions that B<convey_push()> or
+B<convey_epush()> can report include:
+
+=over
+
+=item *
+
+The conveyor is C<NULL>
+
+=item *
+
+The conveyor is not in the 'working' state
+
+=item *
+
+The conveyor is not elastic and B<convey_epush()> was called
+
+=item *
+
+The I<pe> argument is out of range
+
+=item *
+
+The size I<bytes> is too large for the conveyor
+
+=item *
+
+An internal communication operation failed
+
+=back
+
+=head1 SEE ALSO
+
+L<convey_advance(3)|convey_advance>,
+L<convey_apull(3)|convey_pull>,
+L<convey_begin(3)|convey_begin>,
+L<convey_epull(3)|convey_pull>,
+L<convey_error_string(3)|convey_error_string>,
+L<convey_pull(3)|convey_pull>,
+L<conveyors(7)|conveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

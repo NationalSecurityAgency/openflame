@@ -1,0 +1,65 @@
+=pod
+
+=head1 NAME
+
+biconvey_free - destroy a biconveyor
+
+=head1 SYNOPSIS
+
+  #include <biconvey.h>
+
+  int biconvey_free(biconvey_t* self);
+
+=head1 DESCRIPTION
+
+Calling B<biconvey_free()> destroys a biconveyor and releases all memory
+that it allocated.  This is a collective operation.  It is legal if and
+only if the local state of I<c> is 'complete' or 'dormant'.  In other
+words, if the last operation on the conveyor was a successful
+C<biconvey_reset()> or a C<biconvey_advance()> that returned
+C<convey_DONE>, then B<biconvey_free()> may be called.  If the operation is
+legal on every process and is called collectively, then it succeeds.
+
+If the argument I<self> is C<NULL>, then B<biconvey_free()> always
+succeeds.
+
+=head1 RETURN VALUE
+
+The return value is C<convey_OK> on success, or negative on failure.
+
+=head1 ERRORS
+
+As usual, a negative return value can be translated into a printable string
+by calling C<convey_error_string()>.  The only plausible errors are:
+
+=over
+
+=item *
+
+The biconveyor is in the wrong state (not 'complete' or 'dormant')
+
+=item *
+
+The current (mpp_utilV4) communicator is wrong: not the one used
+to construct the biconveyor
+
+=back
+
+=head1 SEE ALSO
+
+L<biconvey_advance(3)|biconvey_advance>,
+L<biconvey_new(3)|biconvey_new>,
+L<biconvey_reset(3)|biconvey_reset>,
+L<convey_error_string(3)|convey_error_string>,
+L<convey_free(3)|convey_free>,
+L<biconveyors(7)|biconveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

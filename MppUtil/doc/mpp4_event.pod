@@ -1,0 +1,118 @@
+=pod
+
+=head1 NAME
+
+mpp_clear_event, mpp_set_event, mpp_test_event -
+post and test for asynchronous events
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ void  mpp_clear_event (long *event);
+ void  mpp_set_event   (long *event);
+ bool  mpp_test_event  (long *event);
+
+=head1 DESCRIPTION
+
+These routines provide for asynchronous posting and testing of
+events -- equivalent to an inter-PE logical OR. The I<event> itself is a
+symmetric long provided by the user.
+
+B<mpp_clear_event> initializes the given event and must be called prior
+to any PE calling B<mpp_set_event> or B<mpp_test_event>. B<mpp_clear_event> is
+not a collective, so generally user code should call a barrier after
+B<mpp_clear_event>.
+
+A call to B<mpp_set_event> by any PE sets the state of the event to true
+on all PEs.
+
+A call to B<mpp_test_event> returns true if it has received notification
+of an B<mpp_set_event> from any other PE, otherwise it returns false.
+
+In the null/uniprocessor case, these events only have an effect on the
+single active PE -- that is, they are local operations.
+
+=head1 NOTES
+
+As a convenience to the user one global, pre-initialized event is
+provided by the library.  This event is specified by passing NULL.
+This event should only be used in simple programs, and never by
+libraries.
+
+Events should only be used when asynchronous behavior is required. If
+all PEs are cooperating and making synchronized mpp calls then it is
+better to use a collective, for instance C<mpp_accum_long>.  Collectives
+are guaranteed to return identical values to all PEs, both for
+OpenSHMEM and MPI back-ends.  With MPI we cannot guarantee delivery of
+events (see L</EXAMPLES>).
+
+To handle the case of eurekas within the L<mpp_job|mpp4_job> API, use the
+specialized call C<mpp_job_post_eureka> rather than these raw events.
+
+The OpenSHMEM version of these functions requires a C<shmem_put> to every
+PE for notification. B<mpp_test_event> is then very cheap, just a single
+load from memory.
+
+The MPI version of these functions makes a tag based on a hash of the
+(symmetric) address of the event. A PE calling B<mpp_set_event> then does
+an C<MPI_Send> with this tag to every other PE.  In the MPI case, B<mpp_test_event>
+is expensive as it does a series of C<MPI_Iprobe> operations checking for
+notification. Unfortunately even an C<MPI_Barrier> does not guarantee
+delivery of the C<MPI_Send>, so we can only guarantee that the message
+will be delivered eventually.  For codes that require portability to
+both OpenSHMEM and MPI it is better to use collectives if possible.
+
+One should think of the event as an opaque type, but for
+historical reasons it is implemented as a long int.
+
+Events are shared by all threads in a PE.
+These functions are thread-safe as long as the library was called at
+runtime in thread-safe mode.
+
+=head1 EXAMPLES
+
+Simple eureka case (not using mpp_job interface):
+
+  static long eureka;
+  int interesting_result;
+
+  mpp_clear_event(&eureka);
+  mpp_barrier(1);
+  while (1) {
+    // do work
+    // ...
+    if (interesting_result) {
+      mprint(MY_PROC, 0, "<interesting result>\n");
+      mpp_set_event(&eureka);
+    }
+    if (mpp_test_event(&eureka))
+      break;
+  }
+  mpp_barrier(1);
+  if (mpp_test_event(&eureka))
+    mprint(0, 0, "eureka found in run\n");
+
+Use of C<mpp_accum_long> for error-checking (recommended):
+
+  long ret = call_user_fcn();  // returns 0 on success, 1 on failure
+  ret = mpp_accum_long(ret);
+  if (ret) {
+    mprint(0, 0, "fcn failed on %ld PEs\n", ret);
+    sleep(1);
+    mpp_exit(1);
+  }
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_comm(3)|mpp4_comm>,
+L<mpp4_init(3)|mpp4_init>,
+L<mpp4_job(3)|mpp4_job>,
+L<mpp4_reduce(3)|mpp4_reduce>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

@@ -1,0 +1,42 @@
+=pod
+
+=head1 NAME
+
+usort_cleanup - release all usort library storage
+
+=head1 SYNOPSIS
+
+  #include <usort.h>
+
+  void usort_cleanup(void);
+
+=head1 DESCRIPTION
+
+Releases all storage allocated by usort that is not associated with a
+particular sorter, provided that all other threads that have participated
+in usort operations have terminated.  After it is called, subsequent usort
+operations may fail in unpredictable ways.
+
+One can safely call B<usort_cleanup()> even if the program never called
+any other usort functions.
+
+=head1 ERRORS
+
+None.
+
+=head1 NOTES
+
+The B<usort_cleanup()> function is provided for users who wish to check for
+memory leaks in their code.  It should be called shortly before program exit.
+
+At present, B<usort_cleanup()> may be called on any thread to release
+thread-specific data held by the usort library.  This behavior should not
+be relied on, however.
+
+=head1 SEE ALSO
+
+L<usort_create(3)|usort_create>,
+L<usort_destroy(3)|usort_destroy>,
+L<usort(7)|usort>
+
+=cut

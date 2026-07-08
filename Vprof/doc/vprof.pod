@@ -1,0 +1,345 @@
+=pod
+
+=head1 NAME
+
+vprof - a visual profiling library
+
+=head1 SYNOPSIS
+
+Library to collect run-time traces of an application that can be viewed with F<vpvis>.
+
+=head1 DEPENDENCIES
+
+B<libvprof> depends on _GNU_SOURCE.
+
+=head1 PERFORMANCE
+
+B<vprof> is not intended to be used to time very quick operations. A start followed
+immediately by a stop will will report about 20 to 30 ns for the time between the start
+and stop, depending on the platform. This means, that the accuracy of the timer for
+very short operations will be inaccurate. Furthermore, there is more overhead for each
+start and stop call. A start and stop pair is roughly 70 ns when the detail level is
+enabled and about 15 ns when disabled by detail. This overhead is more significant when
+multiple threads are starting and stopping in a tight loop and causing contention.
+Finally, even more overhead is incurred when data is written to disk. B<vprof> provides
+an API to flush samples to disk (C<vprof_flush()>) when the time is appropriate. Also,
+there is an API to set the capacity of the buffer in terms of items
+(C<vprof_set_buffer_capacity()>). Note, each item is 32 bytes.
+
+=head1 QUICK START INTERFACE
+
+B<vprof_status vprof_init(int argc, const char **argv, int detail_level, int64_t proc_id,
+                        int (*thread_id)(void), const char *dirname);>
+    Initialize vprof.
+
+B<vprof_t vprof_new(int detail);>
+    Start a new sample.
+
+B<vprof_stop(vprof_t *sample, uint8_t module_id, uint8_t opcode, uint64_t data);>
+    Stop a sample.
+
+B<void vprof_summarize(FILE *fp);>
+    Print sample summary information.
+
+B<void vprof_finalize(void);>
+    Finalize vprof.
+
+=head1 EXAMPLE
+
+    // Example using OpenMP
+    #include <omp.h>
+    #include <vprof.h>
+    #define MODULE_ID 0  // Application takes module 0 by convention
+
+    // Declare an enum with the names of each operation to profile
+    enum { prof_outer, prof_work };
+
+    int main(int argc, char *argv[])
+    {
+        int detail_level = -1;
+        if (argc > 1) {
+            detail_level = atoi(argv[1]);
+        }
+        if (argc > 2) {
+            omp_set_num_threads(atoi(argv[2]));
+        }
+
+    #pragma omp parallel
+        {
+            printf("Running on thread %d of %d\n", omp_get_thread_num(), omp_get_num_threads());
+        }
+
+        vprof_init(argc, (const char **)argv, detail_level, 0, omp_get_thread_num, NULL);
+        vprof_t sample = vprof_new(0);
+
+        // Do some work
+        uint64_t total_work = 1ul << 28;
+        uint64_t work_chunk = 1ul << 10;
+        uint64_t sum = 0;
+
+    #pragma omp parallel for reduction(+ : sum)
+        for (uint64_t i = 0; i < total_work; i += work_chunk) {
+            // Using a higher detail level because higher volume of data
+            vprof_t sample2 = vprof_new(1);
+            uint64_t my_sum = 0;
+            for (uint64_t j = 0; j < work_chunk; j++) {
+                my_sum += i + j;
+            }
+            sum += my_sum;
+            vprof_stop(&sample2, MODULE_ID, prof_work, work_chunk);
+        }
+        printf("sum: %ld\n", sum);
+
+        // Stop the sample started before the outer loop
+        vprof_stop(&sample, MODULE_ID, prof_outer, total_work);
+
+        vprof_summarize(stdout);
+
+        vprof_finalize();
+    }
+
+
+=head1 API
+
+
+=head2 Standard functions/macros
+
+B<vprof_status vprof_init(int argc, const char **argv, int detail_level, int64_t proc_id,
+                        int (*thread_id)(void), const char *dirname);>
+    Initialize vprof library for profiling. Called by an application being profiled. For a multiprocess
+    application with N processes, the value of proc_id should be unique for each process and there must
+    be a process with proc_id equal to 0. It is recommended that the proc_id values be 0 to N-1. A single
+    process application must set proc_id to 0.
+
+B<vprof_t vprof_new(int detail);>
+    Create a new vprof sample with start time set at detail level.
+
+B<void vprof_start(vprof_t *sample, int detail);>
+    Set the start time of the provided sample.
+
+B<void vprof_stop(vprof_t *sample, uint8_t module_id, uint8_t opcode, uint64_t data);>
+    Macro to set stop time, save sample to internal buffer, and record opcode name.
+
+B<void vprof_mp_stop(vprof_t *sample, uint8_t module_id, uint8_t opcode, int32_t other_pe, uint64_t data);>
+    Macro to set stop time, save sample to internal buffer, and record opcode name and other PE value.
+
+B<vprof_status vprof_register_module(uint8_t module);>
+    Macro to register module name.
+
+B<vprof_status vprof_register_module_name(uint8_t module, const char *name);>
+    Function to register opcode name.
+
+B<vprof_status vprof_register_opcode(uint8_t module_id, uint8_t opcode);>
+    Macro to register opcode name.
+
+B<vprof_status vprof_register_opcode_name(uint8_t module, uint8_t opcode, const char *name);>
+    Function to register opcode name.
+
+B<void vprof_flush(void);>
+    Flush all samples in memory to disk.
+
+B<void vprof_summarize(FILE *fp);>
+    Print sample summary information to file (or screen) if summary is enabled.
+
+B<const char *vprof_strerror(vprof_status status);>
+    Get string for a vprof status code.
+
+B<void vprof_finalize(void);>
+    Finalize the vprof by writing remaining data to disk and freeing resources.
+
+
+=head2 Functions for multiprocess applications and libraries:
+
+B<vprof_status vprof_mp_timestamp_dirname(char *dirname, size_t size, const char *basename,
+                                        int64_t (*reduce_sum)(int64_t), int num_procs);>
+    Get a directory name based on the current time that is the same across all processes.
+
+B<void vprof_mp_sync_start(void (*barrier)(void));>
+    Write a series of sync samples indicating the start of a run.
+
+B<void vprof_mp_sync_end(void (*barrier)(void));>
+    Write a series of sync samples indicating the end of a run.
+
+B<int64_t vprof_get_proc_id(void);>
+    Get the process id (as seen by vprof) of the current process.
+
+B<void vprof_summarize_proc(FILE *fp, int64_t who);>
+    Summarize profile data across all collected samples for the process(es) indicated by "who".
+
+B<void vprof_mp_summarize(FILE *fp, void (*barrier)(void), int64_t (*reduce_sum)(int64_t));>
+    Print sample summary information (aggregated across all processes) to file (or screen) if summary is enabled.
+
+
+=head2 Expert functions/macros:
+
+B<vprof_t vprof_new_for_thread(int detail, uint16_t thread_id);>
+    Get a sample data structure with a start time set and thread id set to provided thread.
+
+B<void vprof_start_for_thread(vprof_t *sample, int detail, uint16_t thread_id);>
+    Get a sample data structure with a start time set and thread id set to provided thread.
+
+B<void vprof_stop_named(vprof_t *sample, uint8_t module, uint8_t opcode, const char *name,
+                    int32_t other_pe, uint64_t data);>
+    Function to set stop time, save sample to internal buffer, and record opcode name and other PE value.
+
+B<bool vprof_is_initialized(void);>
+    Function to check state of initialization of vprof.
+
+B<bool vprof_is_profiling_complete(void);>
+    Function to check if profiling is active or finished for the process.
+
+B<void vprof_purge(void);>
+    Resets the count of samples to write to 0, effectively purging memory of samples to write.
+
+B<int vprof_get_detail(void);>
+    Get the current vprof detail level.
+
+B<void vprof_set_detail(int detail);>
+    Set the vprof detail level.
+
+B<void vprof_enable_module(uint8_t module_id);>
+    Enable profiling for a specific module.
+
+B<void vprof_disable_module(uint8_t module_id);>
+    Disable profiling for a specific module.
+
+B<void vprof_enable_data(void);>
+    Enable saving profiling data to files.
+
+B<void vprof_disable_data(void);>
+    Disable saving profiling data to files. Newly started samples will not be saved to disk.
+
+B<bool vprof_is_data_enabled(void);>
+    Check if saving profiling data is enabled.
+
+B<void vprof_enable_summary(void);>
+    Enable summary data collection (slower C<vprof_stop()>).
+
+B<void vprof_disable_summary(void);>
+    Disable summary data collection.
+
+B<bool vprof_is_summary_enabled(void);>
+    Function to check if vprof summary is enabled.
+
+B<const char *vprof_version(void);>
+    Get vprof version string.
+
+B<int vprof_major_version(void);>
+    Get major vprof version.
+
+B<int vprof_minor_version(void);>
+    Get minor vprof version.
+
+B<int vprof_patch_version(void);>
+    Get patch vprof version.
+
+B<char *vprof_get_dirname(void);>
+    Get the directory name that vprof is writing to.
+
+B<const char **vprof_get_module_names(void);>
+    Get a pointer to internal vprof map of module names.
+
+B<const char **vprof_get_opcode_names(void);>
+    Get a pointer to internal vprof map of opcode names for each module.
+
+B<uint64_t *vprof_get_summary_times(void);>
+    Get a pointer to the summary times recorded by vprof for each opcode and module.
+
+B<uint64_t *vprof_get_summary_counts(void);>
+    Get a pointer to the summary counts recorded by vprof for each opcode and module.
+
+B<uint64_t *vprof_get_summary_data(void);>
+    Get a pointer to the summary data recorded by vprof for each opcode and module.
+
+B<size_t vprof_get_buffer_capacity(void);>
+    Get the capacity of the internal memory buffer for samples.
+
+B<vprof_status vprof_set_buffer_capacity(size_t capacity);>
+    Set the capacity of the internal memory buffer for samples.
+
+B<void vprof_set_disk_limit(size_t max_bytes);>
+    Set the maximum number of bytes that a process can write to disk.
+
+B<size_t vprof_get_sample_saved_count(void);>
+    Get the number of samples committed to being saved to disk at the current point.
+
+=head1 ENVIRONMENT VARIABLES
+
+Several environment variable can be used to override default values set by vprof or in an application. These
+environment variables are evaluated during vprof_init(). After vprof_init() an application can adjust the
+these values and the environment variables will, in effect, be overridden.
+
+B<VPROF_DETAIL>=<LEVEL>[,<ENABLE_SUMMARY>[,<DISABLE_DATA>]]
+
+    The detail level that overrides the value passed in vprof_init(). A level less than 0 will disable all profiling.
+    The recommended idiom is to use -1 as the default value passed to vprof_init() and set the detail level at runtime
+    using VPROF_DETAIL or a command line argument that will set the value passed to vprof_init(). Optionally, a second
+    value can be provided to enable summary. VPROF_SUMMARY (see below) will override this value. Finally, a third
+    value can be provided to disable saving data. VPROF_DISABLE_DATA (see below) will override this value. Each of the
+    optional values should really only ever be set to 1, otherwise you get default behavior.
+
+    Examples:
+
+        VPROF_DETAIL=0,1   : will set detail level to 0 and enable the vprof summary
+        VPROF_DETAIL=2,1,1 : will set the detail level to 2, enable the vprof summary, and disable saving data
+        VPROF_DETAIL=1,0,1 : will set the detail level to 1, disable the summary, and disable data (NOTE: nothing is
+                             saved in this case, so this is essentially the same as setting VPROF_DETAIL=-1)
+
+B<VPROF_TIMES>=<START>[,<DURATION>]
+
+    VPROF_TIMES gives the relative start time and duration (both in seconds) during which PEs should gather profiling
+    information (the duration is optional; if it is left off, the profiling remains on for the duration of the program).
+    NOTE: If possible, using the vprof_get_detail() and vprof_set_detail() functions may give better control to profile
+    a portion of a program. Of course, that may require modifying code and recompiling to get the desired effect.
+
+B<VPROF_PE_LIST>=<pe_list>
+
+    The <pe_list> is a comma-separated list of PEs (or hyphenated PE ranges, with optional strides) for which profiling
+    should be enabled.
+
+B<VPROF_BUF_MB>=<NUM_MB>
+
+    Sets the number of MB of memory to allocate on each PE for saving samples before flushing to disk.
+    The environment variable is used to set the buffer capacity in vprof_init(), but it can be changed by
+    the application using the vprof_set_buffer_capacity() function.
+
+B<VPROF_SAMPLE_CAPACITY>=<NUM_SAMPLES>
+
+    Set the number of samples stored in memory on each PE before flushing to disk. If both VPROF_SAMPLE_CAPACITY
+    and VPROF_BUF_MB are present, VPROF_SAMPLE_CAPACITY is used. The environment variable is used to set the buffer
+    capacity in vprof_init(), but it can be changed by the application using the vprof_set_buffer_capacity() function.
+
+B<VPROF_DIR>=<PATH>
+
+    If set, the path should be set to the same value on all PE's. The directory with the name
+    provided with be created during vprof_init() on PE 0. The behavior is undefined for any PE
+    whose value does not agree with PE 0.
+
+B<VPROF_SUMMARY>=1
+
+    This enables summary data collection and printing when calling vprof_summarize(). This overrides the optional
+    enable summary value provided via VPROF_DETAIL.
+
+B<VPROF_DISABLE_DATA>=1
+
+    If set, this should be set to 1 on all PEs. The behavior is undefined if PEs do not have the same
+    value for this variable. This will disable the creation of a data directory, but not prevent
+    summary data from being collected. If VPROF_SUMMARY is not set, this will enable summary data
+    collection. This overrides the optional disable data value provided via VPROF_DETAIL.
+
+B<VPROF_DISABLE_MODULE>=<module_list>
+
+    The <module_list> is a comma-separated list of module ids (or hyphenated module ranges, with optional
+    strides) for which profiling should be disabled.
+
+B<VPROF_DISK_LIMIT_GB>=<NUM_GB>
+
+    Sets the number of gigabytes (technically GiB or 2^30 bytes) of profiling data that can be saved before
+    profiling is disabled.
+
+=head1 SEE ALSO
+
+L<vpvis(3)|vpvis>,
+L<mpp4_profile(3)|mpp4_profile>
+
+=cut

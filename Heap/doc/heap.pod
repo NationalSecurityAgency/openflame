@@ -1,0 +1,272 @@
+=pod
+
+=head1 NAME
+
+heap.h - supermacro for holding the top N (score,index) pairs
+
+=head1 SYNOPSIS
+
+ #define HEAP_NAME               token
+ #define token_HEAP_INDEX        index_t
+ #define token_HEAP_SCORE        score_t
+ #define token_HEAP_INIT         ...
+ #define token_HEAP_COMPARE(A,B) ...
+ #include <heap.h>
+
+ static token_heap_t *token_heap_init(uint64_t size)
+ static token_heap_t *token_heap_init_pointer(uint64_t size, void *buffer,
+                                              bool init)
+ static size_t        token_heap_init_safe(token_heap_t *H, uint64_t size,
+                                           void *buffer, bool init)
+ static void          token_heap_free(token_heap_t *H)
+
+ static score_t  token_heap_insert(token_heap_t *H, index_t index, double score)
+ static score_t  token_heap_threshold(token_heap_t *H)
+ static void     token_heap_reset(token_heap_t *H)
+ static uint64_t token_heap_sort(token_heap_t *H)
+ static void     token_heap_unsort(token_heap_t *H)
+
+
+=head1 DESCRIPTION
+
+The B<heap.h> header defines a data structure, called a heap, that holds a
+collection of entries consisting of a "score" and an "index".  Both the
+score and the index have user-defined types.  The primary purpose of the
+heap is to retain the best I<size> entries among those given to it,
+according to a user-defined criterion on the scores, possibly breaking ties
+using the index values.  Its secondary purpose is to present these best
+entries as an array in sorted order.  The heap does not offer an extract
+operation and hence cannot be used as a priority queue.
+
+To obtain a heap data type and the functions that operate on it, user code
+first defines several macros to configure the heap and then includes
+B<heap.h>.  Each heap type must be given a unique prefix, specified by
+C<HEAP_NAME>, so B<heap.h> can be included multiple times in the same
+source file.
+
+=head2 Required Parameters
+
+The following macros must be defined before inclusion of B<flat-heap.h>.
+In addition, either B<token_HEAP_COMPARE> must be defined, or else three
+other macros must be defined: see L</"Optional Parameters"> below.
+
+=over
+
+=item C<HEAP_NAME>
+
+The C<HEAP_NAME> macro should be defined to some unique token, which will
+prefix the following macros and function names.  After inclusion of
+B<heap.h>, C<HEAP_NAME> is unset.
+
+=item C<token_HEAP_INDEX>
+
+Defines the type of the "index" component of each entry.
+
+=item C<token_HEAP_SCORE>
+
+Defines the type of the "score" component of each entry.
+
+=item C<token_HEAP_INIT>
+
+Used as the expression for initializing the scores of invalid elements of
+the heap.
+
+=back
+
+=head2 Optional Parameters
+
+The simplest way to compare elements stored in the heap is to define
+a macro C<token_HEAP_COMPARE> that compares two scores.
+
+=over 
+
+=item C<token_HEAP_COMPARE(A, B)>
+
+Determines the ordering of two scores (of type C<token_HEAP_SCORE>).  Must
+return false if I<A> is better and true if I<B> is better.  If the scores
+I<A> and I<B> are equal, the heap will break the tie in an arbitrary way,
+so the results will depend on the order in which entries are inserted.
+
+=back
+
+Alternatively, one can define the following three macros before including
+B<heap.h>.  In this case ties between equal scores will be broken by
+comparing index values.
+
+=over
+
+=item C<token_SORT_ON_INDEX>
+
+If this preprocessor symbol is defined (to anything), then B<heap.h>
+ignores C<token_HEAP_COMPARE> and uses the following two macros instead.
+The ordering on entries becomes lexicographic: first the scores are
+compared, and if they compare as equal, the indices are compared.
+
+=item C<token_HEAP_COMPARE_SCORE>(A, B)
+
+Compares two scores of type C<token_HEAP_SCORE>, and must return
+a negative number if I<A> is better, a positive number if I<B> is better,
+and zero if they are equal.
+
+=item C<token_HEAP_COMPARE_INDEX>(A, B)
+
+Compares two values of type C<token_HEAP_INDEX>, and must return a negative
+number if I<A> is better, a positive number if I<B> is better, and zero if
+they are equal.
+
+=back
+
+=head2 Constructors and Destructor
+
+There are three ways to create a heap of type C<token_heap_t>.  
+
+=over
+
+=item B<token_heap_init()>
+
+Allocates memory for a heap of I<size> entries, initializes the heap by
+setting every score to C<token_HEAP_INIT>, and returns a pointer to the
+heap (or C<NULL> if allocation failed).
+
+=item B<token_heap_init_pointer()>
+
+Creates a heap of I<size> entries and returns a pointer to it, but uses the
+provided I<buffer> to store the entries, and initializes the scores if
+I<init> is true.  The size of *I<buffer> must be adequate; its minimum size
+in bytes can be obtained by first calling B<token_heap_init_safe()> with
+the same I<size> argument and with I<buffer> being C<NULL>.
+
+=item B<token_heap_init_safe()>
+
+If I<buffer> is not C<NULL>, creates a heap of I<size> entries by
+initializing the existing structure *I<H>, using I<buffer> to store
+entries, and setting all scores to C<token_HEAP_INIT> if I<init> is true.
+In this case B<token_heap_init_safe()> returns 0.  If I<buffer> is C<NULL>,
+B<token_heap_init_safe()> ignores I<H> and I<init>, and it returns the
+number of bytes required to hold I<size> entries in the I<buffer>.  In
+either case no allocation is done.
+
+=back
+
+If I<init> is false, the caller of B<token_heap_init_pointer()> or
+B<token_heap_init_safe()> is responsible for ensuring that the score
+element of every entry in *I<buffer> has an appropriate value (perhaps
+because the score is a numeric type and all bytes of I<buffer> are known to
+be zero).
+
+Regardless of how a heap is created, a call to B<token_heap_free()>
+destroys it and releases whatever memory was allocated by the constructor.
+
+=head2 Operations and Acccessors
+
+=over
+
+=item B<token_heap_insert()>
+
+Tries to insert into I<H> an entry consisting of the given I<index> and
+I<score>.  If the heap is full and this entry is worse than the worst entry
+in the heap, then nothing happens.  The return value is the score of the
+worst heap entry after insertion.  If the heap is not full, this score is
+C<token_HEAP_INIT>.
+
+=item B<token_heap_threshold()>
+
+Returns the score of the worst entry in the heap I<H>.  If the heap is not
+full, this score is C<token_HEAP_INIT>.
+
+=item B<token_heap_reset()>
+
+Sets the score of every entry in the heap to C<token_HEAP_INIT>.
+The index values are unchanged.
+
+=item B<token_heap_sort()>
+
+Sorts the heap I<H>, after which I<H>C<< ->heap >> points to a sorted array
+of entries in order from best to worst, and returns the number of entries
+whose score is better than C<token_HEAP_INIT>.  Each entry is a structure
+defined as
+
+  struct token_heap_node_t {
+    token_HEAP_INDEX index;
+    token_HEAP_SCORE score;
+  };
+
+=item B<token_heap_unsort()>
+
+Restores the heap after a call to B<token_heap_sort()> so that more entries
+can be inserted.
+
+=back
+
+Calling B<token_heap_insert()> after B<token_heap_sort()>, but before
+B<token_heap_unsort()> or B<token_heap_reset()>, is illegal.  No check is
+made for this condition; it results in undefined behavior.  Calling
+B<token_heap_threshold()> when the heap is sorted yields a pointer to
+the best entry instead of the worst entry.
+
+
+=head1 NOTES
+
+The following paragraphs omit the C<token_> prefix for brevity.
+
+C<HEAP_INDEX> and C<HEAP_SCORE> can be almost any data types, but keep in
+mind that the heap copies each value or object.  So if C<HEAP_INDEX> is a
+struct, then every heap insert will incur the overhead of copying, on
+average, log(I<size>) structs.  On the other hand, if C<HEAP_INDEX> is a
+pointer, then the user code must carefully manage the allocated memory.
+For example, if the only instance of the pointer is stored in the heap and
+a heap insertion causes that pointer to be dropped from the heap, then the
+pointer is lost and the associated memory will not be freed.
+
+=head2 Comparison Macros
+
+Although C<HEAP_COMPARE> and C<HEAP_COMPARE_SCORE> are both macros for
+comparing scores, they are fundamentally different.  The result of
+C<HEAP_COMPARE(A,B)> is a boolean value: false means I<A> is better and
+true means I<B> is better.  The result of C<HEAP_COMPARE_SCORE(A,B)> is a
+number: zero means I<A> and I<B> tie, less than zero means I<A> is better,
+and greater than zero means I<B> is better.  The result of
+C<HEAP_COMPARE_INDEX(A,B)> also a number, with the same meanings.
+
+To illustrate, here is C<HEAP_COMPARE> for three common heap types,
+which retain the lowest scores, highest scores, and scores of largest
+absolute value, respectively:
+
+  #define  ABS(A) ((A) < 0 ? (-A) : (A))
+
+  #define  min_HEAP_COMPARE(A,B)  ((A) > (B))
+  #define  max_HEAP_COMPARE(A,B)  ((A) < (B))
+  #define  abs_HEAP_COMPARE(A,B)  (ABS(A) < ABS(B))
+
+But with C<HEAP_SORT_ON_INDEX> defined, these macros become (assuming
+the score type is a signed number):
+
+  #define  ABS(A) ((A) < 0 ? (-A) : (A))
+
+  #define  min_HEAP_COMPARE_SCORE(A,B)  (((A) > (B)) - ((A) < (B)))
+  #define  max_HEAP_COMPARE_SCORE(A,B)  (((A) < (B)) - ((A) > (B)))
+  #define  abs_HEAP_COMPARE_SCORE(A,B)  (ABS(B) - ABS(A))
+
+You may be tempted to abbreviate C<min_HEAP_COMPARE_SCORE(A,B)> to C<((A) -
+(B))>, or C<max_HEAP_COMPARE_SCORE(A,B)> to C<((B) - (A))>, but beware: if
+the range of scores is large, then the subtraction can overflow, in which
+case the result is undefined and the heap will not work.  This error is
+likely to occur if C<min_HEAP_INIT> is the largest value of an integral
+type or if C<max_HEAP_INIT> is the smallest value of an integral type.
+(The above definition of C<abs_HEAP_COMPARE_SCORE> is safe as long as
+C<abs_HEAP_INIT> is nonnegative.  Floating-point subtraction is also safe
+due to the defined behavior of +infinity and -infinity.)
+
+Similarly, for C<HEAP_COMPARE_INDEX>, to make lower index values more
+favorable if the index is an unsigned value, use
+
+  #define abs_HEAP_COMPARE_INDEX(A,B) ((int64_t) ((A) - (B)))
+
+For all of these macros, if the score type or index type is non-numeric,
+then the definitions become more complex and the specifics depend on the
+type and the nature of the comparison.
+
+
+=head1 SEE ALSO
+
+L<flat-heap.h(3)|flat-heap>

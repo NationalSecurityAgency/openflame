@@ -1,0 +1,26 @@
+=pod
+
+=head1 NAME
+
+usort_destroy - destroy a sorter object
+
+=head1 SYNOPSIS
+
+  #include <usort.h>
+
+  void usort_destroy(usort_sorter_t* sorter);
+
+=head1 DESCRIPTION
+
+Calling B<usort_destroy> frees I<sorter> and all associated storage.
+If I<sorter> is C<NULL>, then B<usort_destroy> does nothing.
+
+=head1 ERRORS
+
+None.
+
+=head1 SEE ALSO
+
+L<usort_create(3)|usort_create>, L<usort(7)|usort>
+
+=cut

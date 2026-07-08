@@ -1,0 +1,172 @@
+=pod
+
+=head1 NAME
+
+xors_init, xors_init_random, xorspp, xorspp2, dxorspp, dxorspp2,
+dxorspp_robust, xorspp_step_n, xors_init_parallel, xors_init_raw,
+xors_giant_step - a fast pseudorandom number generator
+
+=head1 SYNOPSIS
+
+ #include <xorspp.h>
+
+ xors_t xors_init          (uint64_t seed0, uint64_t seed1);
+ xors_t xors_init_system   (uint64_t return_seeds[2]);
+ inline uint64_t xorspp    (xors_t *rd);
+ inline uint64_t xorspp2   (xors_t *rd);
+ inline double dxorspp     (xors_t *rd);
+ inline double dxorspp2    (xors_t *rd);
+ inline double dxorspp_robust (xors_t *rd);
+ uint64_t xorspp_step_n    (xors_t *rd, const uint64_t n);
+ xors_t xors_init_parallel (uint64_t seed0, uint64_t seed1,
+                            uint64_t total_steps,
+                            uint64_t my_proc, uint64_t procs,
+                            uint64_t *my_index, uint64_t *my_steps)
+
+ Expert use:
+ xors_t xors_init_raw      (uint64_t seed0, uint64_t seed1);
+ void xors_giant_step      (xors_t *rd, uint64_t step_lo, uint64_t step_hi);
+
+=head1 DESCRIPTION
+
+The B<xors*> functions implement a fast class of random
+number generators based on the xor-shift algorithms with 128 bits of
+state.
+
+B<xors_init> initializes the algorithm using the two words of input
+provided.  Some mixing and run up is performed by default to reduce
+correlations between streams when initializing with related seeds.
+
+B<xors_init_system> initializes the algorithm using random values
+from the CPU or OS (by calling rand_get_system from bitops.h).
+And if return_seeds is non-NULL, then the 2 64-bit seeds used are
+returned to the user.
+
+B<xorspp> steps the RNG and returns a 64-bit result using the
+"plus-plus" combiner (see L</NOTES>).
+
+B<xorspp2> is similar to B<xorspp> but steps twice before producing
+an output.  This should be used in cases where higher quality random
+is preferred at the cost of additional compute.
+
+B<dxorspp> uses the same algorithm as B<xorspp> but returns a uniform
+double precision value in [0,1).  B<dxorspp2> is the two-stepping
+version of this algorithm, analogous to B<xorpp2>.
+
+B<dxorspp_robust> makes two calls B<dxorspp2> in order to sample
+uniformly from a larger set of doubles in [0,1).  In contrast,
+the smallest positive value returned by the other two calls is
+2^-53.
+
+B<xorspp_step_n> uses an efficient method to step the algorithm an
+arbitrary number of steps (>0) prior to producing a result via
+B<xorspp>.
+
+B<xors_init_parallel> is a helper function for cases in which you
+wish to produce a consistent stream of random in parallel, independent
+of the numbers of processors.  The function seeds with I<seed0> and I<seed1>,
+then efficiently steps the state forward assuming you want to
+generate a total of I<total_steps> of random and that the function
+is called on processor I<my_proc> of I<procs> total,
+where 0 <= I<my_proc> < I<procs>.  If non-NULL, then the index in the
+stream of random is returned in I<*my_index>, and the number of steps to
+take until exhausting this block of random is returned in I<*my_steps>.
+
+=head2 Expert functions
+
+B<xors_init_raw> performs the cheapest possible initialization, setting
+the internal 128-bit state to precisely I<seed0>, I<seed1>.  In general the
+initialization with mixing and run up is recommended, but this can be
+used if overhead of initialization is extremely important. For
+B<xors_init_raw> it is the user's responsibility to avoid the fixed
+point (I<seed0>, I<seed1>) = (0, 0).
+
+B<xors_giant_step> is designed to step the state a large amount, via
+exponentiation of the motion matrix. In fact the function
+B<xorspp_step_n> will automatically call B<xors_giant_step> if the
+number of steps is sufficiently large-- for small numbers of steps
+running the PRNG directly is cheaper.  And B<xors_giant_step> allows a
+user to step the algorithm an amount larger than 2^64-1 ; the number
+of steps is precisely (I<step_lo> + 2^64 * I<step_hi>).
+
+=head1 NOTES
+
+1. The cycle length for these algorithms is 2^128 - 1.
+
+2. These algorithms represent a compromise of speed vs. quality of
+bits, and are not designed to be cryptographically secure.
+
+3. To increase the quality of the outputs with a modest speed penalty,
+use B<xorspp2>, or even B<xorspp_step_n> with I<n> = 3 or 4.  And
+in cases where fewer than 64 bits are needed per call, the use of the
+high-order bits is recommended.
+
+4. The standard xor-shift-plus algorithm has the property that the low
+bit is entirely linear. The xor-shift-plus-plus algorithm implemented
+here does an additional add to break this pure linearity.
+
+5. The internal representation of the PRNG is just two words, i.e.
+
+  typedef struct {
+    uint64_t state[2];
+  } xors_t;
+
+6. At higher levels of optimization (e.g. -O3) the compiler may
+auto-vectorize the algorithm to provide even higher performance.
+
+7. Sample speeds on Xeon E5-1620 @ 3.6 GHz, gcc -O3
+
+  xorspp   - 1.7 nsec per call
+  dxorspp  - 1.7 nsec per call
+  xorspp2  - 2.8 nsec per call
+  dxorspp2 - 3.1 nsec per call
+
+=head1 EXAMPLES
+
+This example demonstrates both seeding and generation of output. The
+simplest use-cases would involve just one initialization call and many
+calls to B<xorspp> (or B<dxorspp>).
+
+  // Chosen seed for this example
+  const uint64_t seed = UINT64_C(0x894ef6b5f322daea);
+
+  for (uint64_t trial = 0; trial < 10; trial++) {
+    xors_t rd = xors_init(seed, trial);
+    printf("trial %ld seeded by %016lx %016lx\n", trial, seed, trial);
+    for (int i = 0; i < 5; i++)
+      // generate as much random as we want...
+      printf("  %016lx\n", xorspp(&rd));
+  }
+
+  Partial output:
+
+  trial 0 seeded by 894ef6b5f322daea 0000000000000000
+    ed742a137c726f9f
+    03186b99a57c8d61
+    ff668800c8cd0e05
+    2f80f207f6a8eae4
+    2eb5e20065d237f6
+  trial 1 seeded by 894ef6b5f322daea 0000000000000001
+    b855ecb5b496eecd
+    d18adfbd4ea156a6
+    bc0f43f7b6f2f26d
+    0c2ad8c1b539f53e
+    4cb64f3bbd3d8d80
+  ...
+  trial 9 seeded by 894ef6b5f322daea 0000000000000009
+    8b7fa0583877f189
+    6869802d28ff6441
+    010df8b1683e9ffb
+    7ff8b88c86465b20
+    26278fb3ab279aa8
+
+=head1 SEE ALSO
+
+L<bitops(3)|bitops>
+L<micro64(3)|micro64>
+L<multisort(3)|multisort>
+
+=cut
+
+
+ =head1 AUTHOR

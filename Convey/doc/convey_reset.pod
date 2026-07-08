@@ -1,0 +1,73 @@
+=pod
+
+=head1 NAME
+
+convey_reset - terminate a communication session
+
+=head1 SYNOPSIS
+
+  #include <convey.h>
+
+  int convey_reset(convey_t* c);
+
+=head1 DESCRIPTION
+
+The collective B<convey_reset()> operation restores the conveyor to a
+pristine state, aside from the statistics it maintains.  This operation is
+legal if the local state of I<c> is 'complete', which means that the most
+recent call to C<convey_advance()> on I<c> returned C<convey_DONE>.  If the
+operation is legal on every process and is called collectively, then it
+succeeds and changes the local state to 'dormant'.
+
+Calling B<convey_reset()> on a dormant conveyor is allowed, and has no
+effect.
+
+=head1 RETURN VALUE
+
+The return value is C<convey_OK> (positive) on success or negative on
+failure.
+
+=head1 ERRORS
+
+A negative return value can be turned into a printable string by calling
+C<convey_error_string()>.  Errors that may be reported include:
+
+=over
+
+=item *
+
+The conveyor I<c> is C<NULL>
+
+=item *
+
+The conveyor is in the wrong state (not 'complete' or 'dormant')
+
+=item *
+
+The current (mpp_utilV4) communicator is wrong: not the one used
+to construct the conveyor
+
+=back
+
+=head1 NOTES
+
+It is not necessary to call B<convey_reset()> just before
+calling B<convey_free()>.
+
+=head1 SEE ALSO
+
+L<convey_advance(3)|convey_advance>,
+L<convey_begin(3)|convey_begin>,
+L<convey_error_string(3)|convey_error_string>,
+L<convey_free(3)|convey_free>,
+L<conveyors(7)|conveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

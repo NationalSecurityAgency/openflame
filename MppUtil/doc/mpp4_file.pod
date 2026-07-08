@@ -1,0 +1,231 @@
+=pod
+
+=head1 NAME
+
+mpp_open, mpp_open_expert, mpp_file_size, mpp_pread_all
+mpp_close, mpp_stat, mpp_file_get_num_pes,
+mpp_cache, mpp_mmap, mpp_munmap
+mpp_pread_robust, mpp_pwrite_robust - high-performance parallel I/O
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ MPP_FILE *mpp_open        (const char *path, int flags);
+ MPP_FILE *mpp_open_expert (const char *path, int flags, int num_readers,
+                            ulong opt);
+ ssize_t mpp_file_size     (MPP_FILE *fp);
+ ssize_t mpp_pread_all     (MPP_FILE *fp, void *user_buf, size_t count,
+                            off_t offset);
+ int   mpp_close           (MPP_FILE *mpp_fp);
+ int   mpp_stat            (const char *path, struct stat *sbuf);
+ int   mpp_file_get_num_pes(MPP_FILE *mpp_fp);
+ FILE *mpp_cache           (const char *file_path, size_t buffer_size_hint);
+ void *mpp_mmap            (size_t *byte_count, const char *file_path,
+                            size_t length, off_t offset);
+ int   mpp_munmap          (void *addr, size_t byte_count);
+
+Local robust I/O:
+
+ int mpp_pread_robust  (int fd, uint8_t *buf, ssize_t io_size, ssize_t offset,
+                        int max_retries, double sleep_secs, enum io_fail_e fail_action);
+ int mpp_pwrite_robust (int fd, uint8_t *buf, ssize_t io_size, ssize_t offset,
+                        int max_retries, double sleep_secs, enum io_fail_e fail_action);
+
+ enum io_fail_e {
+   IO_FAIL_CONTINUE=0, IO_FAIL_EXIT, IO_FAIL_ABORT
+ };
+
+=head1 DESCRIPTION
+
+These routines provide high-performance parallel I/O for the case of
+read-only input files. Depending on the size of the file, varying
+numbers of PEs do the required reads and then broadcast the results
+to all PEs in the active communicator.
+
+B<mpp_open> is a collective routine which opens the file specified by
+I<path>. The only supported flag is C<O_RDONLY>. It returns an B<MPP_FILE*>
+or C<NULL> on failure.
+
+B<mpp_open_expert> is identical to B<mpp_open> except that it allows a
+user to request a particular number of parallel readers as specified
+by the argument I<num_readers>.  In addition there is an I<opt>
+argument which allows combining of expert options by bitwise OR. The only
+option available today is B<IO_SYMMETRIC_BUFFER> which tells the library
+that the I<user_buf> argument supplied to B<mpp_pread_all> is
+symmetric (e.g., allocated by mpp_alloc) so that faster broadcast
+routines can be used.
+
+B<mpp_file_size> returns the size in bytes of the file. It should only be
+called after I<fp> has been initialized by a successful call to B<mpp_open>.
+
+B<mpp_pread_all> is a collective routine that must be called with the same
+I<count> and I<offset> on all PEs. After the call, I<user_buf> on
+every PE contains the specified portion of the open B<MPP_FILE>.
+
+B<mpp_close> closes the B<MPP_FILE> and frees the descriptor associated with
+it. Every B<mpp_open> call should have a matching B<mpp_close> to avoid
+leaks.
+
+B<mpp_stat> is a collective routine that performs an efficient stat
+operation, returning a stat structure to each PE. This is efficient
+because a single PE performs the stat and broadcasts the results to
+all.
+
+B<mpp_file_get_num_pes> is an informational routine that returns the
+number of PEs eligible to perform read I/Os during B<mpp_pread_all>
+calls. This number is determined during the B<mpp_open> function and
+depends on the size of the file.
+
+B<mpp_cache> is a collective routine which creates
+a read-only, cached copy of the file specified by I<file_path> on
+every node and returns, to every PE, a C<FILE*> pointing to this cached
+copy.  An internal scratch buffer is required to support this operation,
+and the user can optionally suggest a size by specifying a positive value
+(byte count) for I<buffer_size_hint>. Multiple PEs on the same
+node will share the same cached file, and the files are
+automatically deleted upon C<fclose()> or process termination.
+
+B<mpp_mmap> is a collective routine that efficiently C<mmap()>s the file
+specified by I<file_path> on every node.  A pointer to the C<mmap()>ed
+region is returned by the function and the length of region is
+returned in I<*byte_count>.  The I<length> and I<offset>
+parameters allow for C<mmap()>ing just a region of the file.
+If I<length> is 0 then the entire file, starting at I<offset>,
+is mapped.
+
+B<mpp_munmap> unmaps the region specified by I<addr> and
+I<byte_count>.  Note that B<mpp_munmap> is I<not> collective.
+
+B<mpp_pread_robust> and B<mpp_pwrite_robust> are more robust versions
+of B<pread> and B<pwrite>. They perform the operation specified,
+returning 0 on success and -1 otherwise.  In the case of partial reads
+and writes, the functions will loop unconditionally as long as
+progress is being made. If I/O errors are encountered the functions
+will continue subject to the I<max_retries> and I<sleep_secs>
+arguments. So failed I/O operations will be retried up to
+I<max_retries> times with a pause of I<sleep_secs> between each
+retry. A positive sleep amount is recommended to allow the filesystem
+to recover from problems.  If all retries are exhausted then one of
+following actions will take place, depending on the value of
+I<fail_action>.
+
+=over
+
+=item B<IO_FAIL_CONTINUE>
+
+-1 is returned to the calling routine
+
+=item B<IO_FAIL_EXIT>
+
+C<mpp_exit(1)> is called
+
+=item B<IO_FAIL_ABORT>
+
+C<abort()> is called
+
+=back
+
+=head1 RETURN VALUES
+
+B<mpp_open> and B<mpp_open_expert> return an B<MPP_FILE*> on success and
+C<NULL> on failure. B<mpp_file_size> returns the file size of the
+B<MPP_FILE> as determined during B<mpp_open>, or -1 if the B<MPP_FILE> is
+invalid. B<mpp_pread_all> returns the number of bytes returned in
+I<user_buf>. B<mpp_close> and B<mpp_stat> return 0 on success and -1
+on failure.
+
+B<mpp_cache> returns a C<FILE*> on success or C<NULL> on failure.
+
+B<mpp_mmap> returns non-C<NULL> on success or C<NULL> on failure.
+B<mpp_munmap> returns 0 on success and a negative value on failure.
+
+=head1 NOTES
+
+1. For ease-of-use, I<user_buf> is not assumed to be symmetric, in
+contrast to most other mpp collective routines. Instead the special
+call C<mpp_buffered_broadcastmem> is used in the broadcast phase. The
+user can force the use of the faster mpp_broadcastmem routine by
+specifying the B<IO_SYMMETRIC_BUFFER> option with
+B<mpp_open_expert>. This option requires allocation of the user
+buffer via the special mpp allocation routines (see L<mpp4_alloc>),
+not plain C<malloc> or C<calloc>.
+
+2. To support the parallel reads and broadcasts, this code assumes the
+file size does not change after the B<mpp_open>.  B<mpp_pread_all> will throw
+an exception and exit if finds that the file size decreases after
+B<mpp_open>.  If the file increases in size after B<mpp_open>, then
+B<mpp_pread_all> will simply refuse to read beyond the original EOF,
+though no exception will be raised.
+
+3. B<mpp_pread_all> does include internal retries of the underlying
+B<pread> operations. This is to allow transient I/O errors to clear
+(e.g., Lustre failover operations).  After a limited number of retries
+and sleeps, it will throw an exception and exit if the error persists.
+
+4. The current implementation of B<mpp_cache> has PE 0 perform all I/O
+and distribute data with C<mpp_buffered_broadcastmem>.  The default
+scratch buffer size is the smaller of 8 MiB and the size of the
+input file.
+
+5. B<mpp_mmap> calls B<mpp_cache> to efficiently broadcast the given
+file prior to C<mmap()>ing it.  For performance reasons the memory-mapped
+region is hinted by C<madvise(MADV_WILLNEED)>.  But the user can always
+override this behavior by calling C<madvise> with their preferred advice,
+after B<mpp_mmap> returns.
+
+6. The user should be aware that calling B<mpp_mmap> on many files can
+result in running out of file descriptors.  Solutions to this problem
+include: (1) use C<ulimit -n> to increase this limit, (2) B<mpp_munmap>
+regions that are no longer needed, and (3) contact a sysadmin to see
+if the hard limit can be increased.
+
+7. Like all mpp_utilV4 collectives, these routines are not
+thread-safe. It is the user's responsibility to ensure that only a
+single thread per PE is in a collective routine at any given time.
+
+8. B<mpp_pread> is an older name (still supported) for
+B<mpp_pread_all>.
+
+9. If B<mpp_pwrite_robust> encounters C<ENOSPC> while writing (no space
+left on device), it is treated as an immediate failure and retries
+will not be performed.
+
+10. For the robust I/O functions the sleep amount can an arbitrary
+non-negative floating-point value. That value will be multiplied by
+1.0e9, cast to a long, and then passed to B<mpp_nanosleep>.
+
+=head1 EXAMPLES
+
+  MPP_FILE *fp = mpp_open("test_file", O_RDONLY);
+  if (NULL == fp) {
+    mprint(MY_PROC, 0, "ERROR in mpp_open (%s)\n", strerror(errno));
+    sleep(1);
+    mpp_exit(1);
+  }
+
+  int64_t file_size = mpp_file_size(fp);
+  // symmetry _not_ required
+  uint64_t *work = malloc(file_size);
+  if (NULL == work) {
+    mprint(MY_PROC, 0, "ERROR in malloc\n");
+    sleep(1);
+    mpp_exit(1);
+  }
+
+  int64_t ret = mpp_pread_all(fp, work, file_size, 0);
+  mprint(0, 0, "all PEs read %ld bytes\n", ret);
+
+  mpp_close(fp);
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>, L<mpp4_comm(3)|mpp4_comm>,
+L<mpp4_broadcast(3)|mpp4_broadcast>, L<mmap(2)>, L<munmap(2)>,
+L<madvise(2)>, L<pread(2)>, L<pwrite(2)>, L<mpp4_time(3)|mpp4_time>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

@@ -1,0 +1,34 @@
+/**
+ * @file vis.h
+ * @brief Public interface for the visualizer.
+ */
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+#define VIS_VERSION           "@PROJECT_VERSION@"
+#define DEFAULT_OPCODE_FILTER 0xffffffffffffffffuL
+#cmakedefine01 HAVE_HEAP
+
+/**
+ * @brief Options for passing to vis()
+ */
+typedef struct option_t {
+  int64_t nfiles;         /// Number of data files to load
+  int64_t pe_stride;      /// Stride to step through data files when loading
+  int64_t sample_limit;   /// Maximum number of samples to load (0 : load all)
+  int64_t sample_offset;  /// Offset into sample array to start loading
+  int64_t nthreads;       /// Number of threads to launch
+  int32_t height;         /// Height of initial window
+  int32_t width;          /// Width of initial window
+  bool    interpolate;    /// Flag indicating if samples times should be interpolated
+  bool    swap_bytes;     /// Flag indicating if profile data words need to be byteswapped
+  bool    summary_only;   /// Flag indicating if we just print summary info and exit
+  int64_t n_data_dirs;    /// Number of data directories to load
+  char   *in_param;       /// Optional path to parameter file to load
+  char   *out_param;      /// Optional path to output parameter file to write
+  char  **data_dirs;      /// Array of paths to data directories to load (n_data_dirs long)
+} option_t;
+
+void visHelp(void);
+void vis(const option_t *option);

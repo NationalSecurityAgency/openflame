@@ -1,0 +1,3 @@
+#loop Value = 0, (MAXLOOP/2)-1
+  x##Foo[Value] += y##Bar[Value];
+#endloop

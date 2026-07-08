@@ -1,0 +1,86 @@
+=pod
+
+=head1 NAME
+
+MPP_USE_SHMEM, MPP_USE_MPI, MPP_NO_MIMD, MPP_MIMD, MIMD, MPP_SHMEM_LOCK, MPP_SHMEM_NB -
+compile-time macros that indicate which mpp_utilV4 features are available
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ #ifdef MPP_USE_SHMEM
+ #ifdef MPP_USE_MPI
+ #ifdef MPP_NO_MIMD
+ #ifdef MPP_MIMD
+ #ifdef MIMD
+ #ifdef MPP_SHMEM_LOCK
+ #ifdef MPP_SHMEM_NB
+
+=head1 DESCRIPTION
+
+Mpp_utilV4 supports three back-end communication libraries:
+
+=over
+
+=item *
+
+OpenSHMEM
+
+=item *
+
+MPI
+
+=item *
+
+null/uniprocessor
+
+=back
+
+Mpp_utilV4 defines a set of macros at compile time so that the
+user can determine what back-end features are available, and consequently
+what features mpp_utilV4 supports:
+
+=over
+
+=item B<MPP_USE_SHMEM>
+
+Indicates use of C<SHMEM> back-end
+
+=item B<MPP_USE_MPI>
+
+Indicates use of C<MPI> back-end
+
+=item B<MPP_NO_MIMD>
+
+Indicates use of uniprocessor back-end
+
+=item B<MPP_MIMD>
+
+Set for both C<SHMEM> and C<MPI>
+
+=item B<MIMD>
+
+Synonym for B<MPP_MIMD>, may be deprecated in a future release
+
+=item B<MPP_SHMEM_LOCK>
+
+C<SHMEM> back-end has inter-PE locks
+
+=item B<MPP_SHMEM_NB>
+
+C<SHMEM> back-end has non-blocking gets and puts
+
+=back
+
+=for comment =head1 NOTES
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

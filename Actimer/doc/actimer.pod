@@ -1,0 +1,722 @@
+=pod
+
+=head1 NAME
+
+actimer - portable fine-grained modular timings
+
+=head1 DESCRIPTION
+
+B<Actimer> is a lightweight, portable library for timing portions,
+a.k.a. I<activities>, of a C program and accumulating the timings.
+Where possible, it uses platform-native high-resolution timers to enable
+accurate timing of small blocks of code.  It supports a notion of I<work
+units> (e.g., function calls or loop iterations) so that the final
+summary can report time per unit of work.  It also has a notion of
+I<detail>, akin to the verbosity levels that many programs provide for
+debugging, which lets you leave fine-grained timing calls in your code
+but disable the most detailed timers at run time and minimize their
+overhead.
+
+=head2 Basic Usage
+
+To use B<actimer>, place the following directives in your C file, and
+then link against C<libactimer>.  Both compilation and linking should
+use the appropriate option to ensure that Pthreads work (usually
+C<-pthread>).
+
+  #define ACTIMER_MODULE_NAME some_token
+  #include <actimer.h>
+
+A definition of C<ACTIMER_MODULE_NAME> is required.  It allows different
+modules in your program to use B<actimer> independently without worrying
+about collisions between timer numbers.
+
+The next step is to assign timer numbers to the different activities in
+your module.  Timer numbers are small nonnegative integers.  You can
+place literal timer numbers in your B<actimer> calls, but for code
+readability and more informative output we recommend defining an
+enumeration like this
+
+  enum timers_e { setup, mainloop, cleanup };
+
+and using the enumeration constants instead.  Now place calls to
+C<actimer_start()>, C<actimer_stop()>, and/or C<actimer_switch()> in
+your code, and at the end of the program call C<actimer_get_data()>
+and/or C<actimer_summarize()> to see the results.  B<Actimer> is
+self-initializing.
+
+B<Actimer> allows multiple timers to be running simultaneously, but
+their use must be properly nested.  That is, if you start timer B while
+timer A is running, then you must stop timer B before stopping timer A.
+Thus C<actimer_start()> pushes a timer onto the stack of running timers,
+C<actimer_stop()> pops a timer off the stack, and C<actimer_switch()>
+performs a pop followed by a push.
+
+=head2 Options
+
+B<Actimer> supports two styles of timer use.  Each style has benefits
+and drawbacks.
+
+=over
+
+=item 1.
+
+When an activity begins, call C<actimer_start()>; when it ends, call
+C<actimer_stop()>.  If an activity B is contained within an activity A,
+you may leave the timer for A running while timing B.  At the end,
+C<actimer_summarize()> will report the total time for A and also the
+time spent in A but not in B or any other subactivity of A.
+
+Method 1 checks for double starts and double stops of each timer, as
+well as improper nesting, which helps catch bugs in timer use.  Its
+drawback is that it can involve more B<actimer> calls than strictly
+necessary.
+
+=item 2.
+
+If you want to partition your entire program or module into activities,
+call C<actimer_start()> when you start the first activity, and call
+C<actimer_switch()> whenever you switch from one activity to another.
+Whenever you call a function that might include separate activities, you
+must call C<actimer_switch()> after it returns.  This call is safe in
+that switching from a timer to the same timer is a no-op.
+
+Method 2 is more forgiving because C<actimer_switch()> does not care
+what timer it stops.  So it will catch fewer timer bugs than method 1,
+but it can be simpler if you control all your program's code.
+
+=back
+
+=head2 Modules
+
+B<Actimer> can store timing data for an an arbitary number of modules,
+with a large number of timers per module.  The default limit on the
+number of timers per module is C<ACTIMER_DEFAULT_TIMERS> (=64), but a
+module can request more (or fewer) timers by calling
+C<actimer_initialize()> before starting its first timer and before
+attempting to retrieve any timing data.
+
+You can declare multiple B<actimer> modules per source file by
+undefining and redefining C<ACTIMER_MODULE_NAME> and including
+C<actimer.h> again.  You can also spread a module across multiple files
+by reusing the C<ACTIMER_MODULE_NAME> and defining C<ACTIMER_SHARED>
+in each file.
+
+=head2 Multithreading
+
+B<Actimer> supports POSIX threads (Pthreads), and indeed depends on
+them.  In a multithreaded program, each thread has its own independent
+collection of timers, and most actimer functions (initialize, start,
+stop, switch, get_time, etc.) touch only the current thread's timers.
+But B<actimer> also maintains process-wide totals for time and work
+units, which can be accessed by functions such as
+C<actimer_get_data_total()> and are displayed by C<actimer_summarize()>.
+Timing data is removed from a thread and added into the process-wide
+totals whenever the thread terminates, calls C<actimer_summarize()>, or
+calls either C<actimer_accumulate()> or C<actimer_accumulate_all_modules()>.
+
+The idea is that accumulated timings and work units can be shifted from
+a thread's data store to the process-wide store, and from the
+process-wide store to the output, but these operations will not
+duplicate or destroy information.  So, with a modest amount of care, one
+can arrange that each tick on a timer and each work unit is reported
+exactly once.  One way to ensure this is to:
+
+=over
+
+=item *
+
+avoid calling C<actimer_erase()>, C<actimer_erase_all_modules()>,
+C<actimer_release()>, or C<actimer_release_all_modules()>, which destroy
+timing data; and
+
+=item *
+
+make a final call to C<actimer_summarize()> after all but one thread has
+exited.
+
+=back
+
+=head2 Dependencies
+
+In addition to the Pthread library, B<actimer> depends on the
+OPENFLAME header files C<bitops.h> and C<micro64.h>.
+
+
+=head1 API REFERENCE
+
+The most commonly used B<actimer> functions either touch only the
+current thread's data for the current module (like C<actimer_start()>
+and C<actimer_stop()>), or they involve the cross-thread totals for all
+modules (like C<actimer_summarize()>).  But for completeness, B<actimer>
+also contains functions that manipulate the totals for the current
+module and a few functions that affect the current thread's data for all
+modules.  The following chart categorizes the functions in the API.
+
+            MODULE ("Local")      PROGRAM ("Global")
+          +---------------------+------------------------+
+          | start, stop, switch | accumulate_all_modules |
+          | initialize, inquire | erase_all_modules      |
+  THREAD  | erase, release      | release_all_modules    |
+          | get_{time,work,     |                        |
+          |      data,name}     |                        |
+          | accumulate          |                        |
+          +---------------------+------------------------+
+          | set_module_detail   | measure_tick           |
+          | get_{time,work,     | limit_all_detail       |
+  PROCESS |      data}_total    | summarize              |
+          | erase_total         | summarize_general      |
+          | release_total       | erase_all_totals       |
+          |                     | cleanup                |
+          +---------------------+------------------------+
+
+=head2 Preprocessor Symbols
+
+To have any effect, the following preprocessor variables must be defined
+before including C<actimer.h>.
+
+=head3 Required C<#define>s
+
+=over
+
+=item C<ACTIMER_MODULE_NAME>
+
+Used to distinguish timers belonging to different modules.
+
+=back
+
+=head3 Optional C<#define>s
+
+=over
+
+=item C<ACTIMER_DISABLE>
+
+If set, all L<local operations|/"Local Operations"> become no-ops.  If
+they normally return a value, they simply return zero. 
+L<Global Operations|/"Global Operations"> are not affected.
+
+=item C<ACTIMER_SHARED>
+
+If set, allows timers to be shared with other modules of the same name;
+otherwise, repeating a module name is an error.
+
+=item C<ACTIMER_MODULE_DETAIL>
+
+If not set, then C<actimer_set_module_detail()> has no effect, and
+all local timer operations in this file ignore the module detail level
+(which makes them slightly faster).  If set, must be defined to a
+nonnegative integer value in exactly one file that shares the module
+name, and defined with an empty expansion in the other files that define
+it.  The nonnegative integer becomes the initial detail level for the
+module.
+
+=item C<ACTIMER_USE_RTC>
+
+When set to 0, tells B<actimer> to avoid the use of CPU cycle counters.
+Use this option if, on your system, cycle counters are inconsistent
+across CPU cores.  Few systems have this problem.  It reveals itself in
+bizarre (e.g., negative) timings.
+
+=back
+
+=head2 Local Operations
+
+By definition, local operations affect only the current module's timers.
+They are all implemented via macros that invoke functions.  This design
+should not cause any concern unless the program does something unnatural
+with the B<actimer> macros.  Unnatural acts include providing arguments
+that have side effects and providing timer numbers that are expressions
+rather than literals.
+
+Unless otherwise specified, the local operations only affect the timers
+for the calling thread.
+
+=head3 Recording data
+
+The following operations all take a I<detail> argument, and they begin
+by comparing this argument to the global detail level, and to the local
+(module-specific) detail level if it exists.  If the argument exceeds
+either level, then the operation has no effect and returns immediately.
+The local and global detail levels are set by
+C<actimer_set_module_detail()> and C<actimer_limit_all_detail()>,
+respectively.
+
+The following operations all normally return the current time, measured in
+"ticks" (see C<actimer_measure_tick()>) relative to an arbitrary
+process-specific reference point.  If no timing was done, which mainly
+happens because the detail level is too high or the timer number is out of
+range, then they return zero.  Most application code is expected to ignore
+the return value.
+
+=over
+
+=item C<int64_t actimer_start(int timer, int detail);>
+
+Starts the activity timer with number I<timer>, unless I<detail> exceeds
+the local or global detail level.  The timer number must be nonnegative
+and less than the number of timers allocated for the current module.  It
+is an error for the given timer to be already running, but it is not an
+error for other timers to be running.  In case of error, a message will
+be written to standard output, but at most one message of each type will
+be written for each valid timer until the timer is released.
+
+=item C<int64_t actimer_start_named(int timer, int detail, const char* name);>
+
+Same as C<actimer_start()>, but associates the given name with the
+timer, provided that the timer has not previously been started or
+switched to.  Providing a NULL name is an error.  It is not an error to
+provide a name that does not match the timer's previous name, but in
+this case the new name is ignored.
+
+=item C<int64_t actimer_stop(int timer, int detail, int64_t work_done);>
+
+If I<detail> exceeds the local or global detail level, does nothing.
+Otherwise stops the activity timer with number I<timer>, and adds
+I<work_done> to the number of work units associated with the that timer.
+If the given timer is not running, or is not the most recently started
+timer, an error is reported.  Errors are handled as by
+C<actimer_start()>.
+
+=item C<int64_t actimer_switch(int timer, int detail, int64_t work_todo);>
+
+If I<detail> exceeds the local or global detail level, does nothing.
+Otherwise, stops the activity timer most recently started, starts the
+timer with number I<timer>, and adds I<work_todo> to the work data for
+that timer (B<not> the one just stopped).  It is not an error to switch
+to the innermost running timer.  Switching to it has no effect except to
+increase its work value.  It is an error to switch to a different
+running timer, or to call C<actimer_switch()> when no timer is running.
+Errors are handled as by C<actimer_start()>.
+
+=back
+
+=head3 Retrieving data
+
+Some of the following functions have two versions: one for retrieving
+the calling thread's data, and one for retrieving data from the
+process-wide totals.  Keep in mind that a thread's timings are only
+added to the totals when the thread requests it (see
+L<Multithreading|/"Multithreading"> above) or when the thread terminates.
+Access to the totals may not particularly fast, as they are protected
+by a global lock.
+
+=over
+
+=item C<int64_t actimer_get_data(int exclusive, int64_t time[], int64_t work[]);>
+
+Returns a bitmask of all the timers (with numbers 0 through 63) used by
+the current module, and stores in the given arrays, indexed by timer
+number, the total times (in "ticks") and total work units recorded by
+those timers.  In the bitmask, timer number I<k> corresponds to the bit
+1<<I<k>.  The caller is responsible for making the arrays large enough.
+Either I<time> or I<work> may be C<NULL> if the caller does not want
+data of that type.  If I<exclusive> is nonzero, then
+C<actimer_get_data()> returns exclusive timings, i.e., for each timer,
+the number of ticks during which it was the innermost running timer.
+
+If a timer has not been used since the timing information for this
+module was last initialized, then the corresponding elements of the
+I<time[]> and I<work[]> arrays are not changed.  Thus the caller can
+reconstruct the bitmask by filling the I<time[]> array with negative
+values before calling C<actimer_get_data()>, and then checking which
+values remain negative afterward.  This technique is useful when
+the number of timers exceeds 64.
+
+=item C<int64_t actimer_get_data_total(int exclusive, int64_t time[], int64_t work[]);>
+
+Same as C<actimer_get_data()>, but retrieves data that has been
+accumulated across threads.
+
+=item C<void actimer_get_name(int timer, const char** handle);>
+
+Stores in I<*handle> a pointer to the name (a zero-terminated string)
+associated with the given timer.  Stores C<NULL> in I<*handle> if the
+timer number is out of range, or if the timer has not been used by
+the current thread and is not present in the process-wide totals.
+
+=item C<int64_t actimer_get_time(int timer);>
+
+=item C<int64_t actimer_get_work(int timer);>
+
+Returns the number of "ticks" or the number of work units recorded by
+the given timer, respectively, without affecting the timer.  It is not
+an error for the timer to be running, although the overhead of
+C<actimer_get_time()> may be larger in that situation.  The meaning of a
+"tick" is platform-dependent, but can usually be determined by
+C<actimer_measure_tick()>.
+
+=item C<int64_t actimer_get_time_total(int timer);>
+
+=item C<int64_t actimer_get_work_total(int timer);>
+
+Analogous to C<actimer_get_time()> and C<actimer_get_work()>, but
+retrieves data that has been accumulated across threads.
+
+=item C<int actimer_inquire(int timer);>
+
+Determines the state of the given timer on the calling thread.
+The return values are C<ACTIMER_RUNNING>, C<ACTIMER_STOPPED>, and
+C<ACTIMER_UNUSED>.  This function has no visible side effects;
+it does not cause any initialization to take place.  It returns
+C<ACTIMER_UNUSED> if the current module is uninitialized or if
+the timer number is out of range.
+
+=back
+
+=head3 Managing data
+
+=over
+
+=item C<void actimer_accumulate();>
+
+Takes a snapshot of the calling thread's timer data for the current
+module, including the time elapsed on running timers, and adds it to the
+process-wide totals for that module.  This call resets the time and work
+values for the current thread's timers to zero, but does not change
+which timers are running, so it can safely be inserted at any point in
+the code.
+
+=item C<void actimer_erase();>
+
+Erases the calling thread's timing and work values for the current
+module, but does not change the set of running timers.
+
+=item C<void actimer_erase_total();>
+
+Analogous to C<actimer_erase()>, but operates on the cross-thread
+totals for the current module.
+
+=item C<void actimer_initialize(int n_timers, void* ptr);>
+
+Tells B<actimer> that the program has started and defines the number of
+timers for the current module.  The value of I<n_timers> (with 0 being
+interpreted as C<ACTIMER_DEFAULT_TIMERS>) must be greater than all the
+timer numbers that this module will use.  Normally I<ptr> should be
+NULL, but you can use it to provide your own memory for the timers in
+this module.  If you do, then I<n_timers> must be nonzero, and the
+pointer must be 8-byte aligned and point to a block of at least
+C<ACTIMER_SIZEOF>(I<n_timers>) bytes.
+
+This call is optional.  If omitted, B<actimer> will initialize the
+current (thread,module) pair at the first call to C<actimer_start()>
+or at the first call to any of the C<actimer_get> funtions, and
+will allocate C<ACTIMER_DEFAULT_TIMERS> timers.  Aside from controlling
+the number of timers and the space allocated for them, the only reason
+to call C<actimer_initialize()> is to start certain internal timers so
+that C<actimer_measure_tick()> can be used sooner and B<actimer> can
+correctly report the fraction of the running time covered by explicit
+timers.  Calls to C<actimer_initialize()> have no effect after the
+current module has been initialized, and will be flagged as errors if
+they try to alter the number of timers or the timer memory.
+
+=item C<void actimer_release();>
+
+Erases all stored information for the current (thread,module) pair,
+returns it to an uninitialized state, and frees any memory allocated by
+B<actimer> for this pair.  Does not affect the detail level for
+the current module.
+
+=item C<void actimer_release_total();>
+
+Erases all process-wide data for the current module and frees the
+associated memory.  This function, along with C<actimer_release()>, is
+provided mainly for libraries that wish to retrieve their own timing
+data via C<actimer_get_{time,work,data}> and then clean up after
+themselves.
+
+=item C<int actimer_set_module_detail(int detail);>
+
+If available (because C<ACTIMER_MODULE_DETAIL> was defined), sets the
+level of detail for the current module to I<detail> (or leaves it alone
+if I<detail> is negative), and returns the previous value.  This level
+applies to all threads, including threads created later.  The initial
+detail level for a module is the value of C<ACTIMER_MODULE_DETAIL> in
+the file that defines it nontrivially.
+
+B<WARNING:> This operation is not thread-safe, for performance reasons.
+There is a potential race condition between
+C<actimer_set_module_detail()> and any local operation that starts or
+stops a timer in the same module.  In addition, the return values are
+undefined if multiple threads call C<actimer_set_module_detail()>
+concurrently.  The caller is responsible for synchronizing threads to
+avoid these race conditions.
+
+=back
+
+=head3 Parallel Operations
+
+For the convenience of programmers using the C<loom> multithreading
+framework, B<actimer> offers functions (actually macros) that can be called
+from a serial task to start or stop a timer on every worker thread as well
+as on the main thread.  A source file B<must> include C<loom.h> before
+using these operations.  These operations enqueue a parallel subtask and
+wait for it to complete, so they have the side effect of draining the task
+queue.
+
+=over
+
+=item C<void loom_actimer_start(int timer, int detail);>
+
+Call C<actimer_start>(I<timer>,I<detail>) on every thread in the
+current loom warp.  The current loom task must be serial.
+
+=item C<void loom_actimer_stop(int timer, int detail, int64_t work_done);>
+
+Call C<actimer_stop>(I<timer>,I<detail>,I<work_done>) on every thread in
+the current loom warp.  The current loom task must be serial.
+
+=back
+
+
+=head2 Global Operations
+
+By definition, global operations involve the state for all modules,
+either just on the calling thread or for the entire program.  They are
+intended for use by the C<main()> function or by frameworks that control
+the whole application.  All of these operations are implemented as
+functions rather than macros.  The most important functions are probably
+C<actimer_limit_all_detail()>, C<actimer_measure_tick()>, and
+C<actimer_summarize()>.
+
+=head3 Thread-specific operations on all modules
+
+In most cases, neither single-threaded nor multithreaded code needs to
+call the thread-oriented global functions, because B<actimer> does the
+appropriate things when a thread terminates (essentially
+C<actimer_accumulate_all_modules()> followed by C<actimer_release_all_modules()>).
+But these functions are available if needed.
+
+=over
+
+=item C<void actimer_accumulate_all_modules();>
+
+Analogous to C<actimer_accumulate()>, but affects the timing data for
+every module.  That is, for every module, it accumulates the current
+thread's data for that module into the process-wide totals for that
+module.
+
+=item C<void actimer_erase_all_modules();>
+
+Erases the current thread's timing and work values for every module,
+without changing the set of running timers.
+
+=item C<void actimer_release_all_modules();>
+
+Analogous to C<actimer_release()>, but releases the current thread's
+timer memory for every module.
+
+=back
+
+=head3 Process-wide operations on all modules
+
+=over
+
+=item C<void actimer_cleanup();>
+
+Releases all actimer memory not related to any specific module.  To free
+all memory allocated by actimer, a program should first ensure that
+C<actimer_release_all_modules()> has been called by every thread, and then it
+should call C<actimer_cleanup()>.  After this, no further B<actimer>
+operations should be attempted, because their effect is undefined.
+
+=item C<void actimer_erase_all_totals();>
+
+Zeroes out the process-wide time and work totals for every module.  Does
+not change the set of running timers.
+
+=item C<int actimer_limit_all_detail(int detail);>
+
+If I<detail> is zero or positive, sets the global (program-wide) level
+of B<actimer> detail, and returns the previous value.  If I<detail> is
+negative, returns the current global detail level and does not change
+it.  The initial (default) global level is zero.
+
+B<WARNING:> This operation is not thread-safe, for performance reasons.
+There is a potential race condition between
+C<actimer_limit_all_detail()> and any local operation that starts or
+stops a timer.  The caller is responsible for synchronizing threads to
+avoid these race conditions.
+
+=item C<double actimer_measure_tick(int cputime);>
+
+Returns an estimate of the number of wall-clock seconds per "tick".  In
+non-threaded mode (see L<EXPERT FEATURES|/"EXPERT FEATURES">), if 
+I<cputime> is nonzero, returns an estimate of CPU seconds (time your 
+program actually spent executing, as in C<getrusage()>) per tick.
+
+B<WARNING:> Do not call C<actimer_measure_tick()> until you have already
+collected some timing data.  It will return zero if no timers have ever
+been started or if no timers have been started since the last call to
+C<actimer_summarize()> or C<actimer_erase_all_totals()>.  It may also
+return zero if the elapsed time has been very short, e.g., less than
+0.01 second.
+
+=item C<void actimer_summarize(FILE* stream);>
+
+Reports all the time and work data collected since B<actimer> was
+initialized or C<actimer_summarize()> was last called, printing it to
+the given stream and then flushing that stream.  In effect,
+C<actimer_summarize()> first calls C<actimer_accumulate_all_modules()> and
+then reports and clears the totals for every module.  It does not stop
+any running timers, although it pauses the current thread's timers while
+printing.
+
+The thread that calls C<actimer_summarize()> needs to have already
+called either C<actimer_start()> or C<actimer_initialize()>, preferably
+before any other thread begins using B<actimer>, or else the overall
+CPU-time and elapsed-time data will be misleading.  Furthermore,
+C<actimer_summarize()> does not accumulate timings for threads other
+than the calling thread.  Every other thread that has used B<actimer>
+and is still running needs to have called C<actimer_accumulate_all_modules()>
+in order for the summary to contain the proper data.
+
+The summary contains, for each timer with nonzero elapsed time, the
+total ("inclusive") time it recorded and the time per work unit (if the
+number of work units was nonzero).  It also contains the total
+("exclusive") time it was the innermost running timer, and this quantity
+divided by the number of work units (if nonzero).  Two normalized values
+are also printed for each timer:
+
+=over
+
+=item C<%time>
+
+The recorded time (inclusive or exclusive) expressed as a percentage of
+the length of the time interval that this summary covers.  This value
+can exceed 100%; it can range up to the maximum number of threads on
+which the timer was simultaneously running.
+
+=item C<%union>
+
+The recorded time expressed as a percentage of the sum, over all threads
+that contributed to the totals, of the length of time that B<actimer>
+was operating on that thread.  (On each thread, B<actimer> maintains a
+baseline timer that is started when the first module is initialized on
+that thread.  It does not belong to any module, but is accumulated by
+all operations that accumulate timers.  The denominator is the total
+time for this baseline timer.)  This percentage should not exceed 100%.
+Typically the %union value is close to the %time value divided by the
+number of threads, but it can be greater if, for instance, threads were
+created or destroyed in the middle of the time interval covered by the
+summary.
+
+=back
+
+=item C<void actimer_summarize_general(actimer_printer_f* printer, void* target);>
+
+Same as C<actimer_summarize()>, but writes strings by calling the
+given printer function with the given target as first argument.
+The type of the printer function is given by
+
+  typedef int (actimer_printer_f)(void* target, const char* format, ...);
+
+In particular, C<actimer_summarize>(I<stream>) is a type-safe version of
+
+  actimer_summarize_general((actimer_printer_f*)fprintf, (void*)stream).
+
+=item C<const char actimer_version[];>
+
+A string identifying the version of B<actimer>: for example, "1.3.0".
+
+=back
+
+Note: B<actimer> defines other local and global symbols for its own
+purposes.  Don't use them.
+
+=head1 EXPERT FEATURES
+
+As a legacy feature, B<actimer> supports a mode in which one module in a
+project defines the global actimer functions, which removes the need to
+link with an B<actimer> library and allows some customization of B<actimer>
+internals.  This mode should only be used by private projects and not by
+library code.  To take effect, the following preprocessor variables must be
+set before including C<actimer.h>.
+
+=over
+
+=item C<ACTIMER_MAIN>
+
+Forces the definition of the global timer state and global B<actimer>
+functions, to substitute for the definitions in the B<actimer> library.
+At most one compilation unit can do this.  Do not define this symbol if you
+wish to use B<actimer> in the standard way.  In particular, do not define
+it if your project involves MppUtil, Convey, USort, or any other library
+that depends on B<actimer>.
+
+=item C<ACTIMER_PTHREADS>
+
+If set to 0, sacrifices Pthreads support for a small amount of extra
+speed.  All modules that use B<actimer> must make the same definition,
+including one that defines C<ACTIMER_MAIN>.  In this mode,
+C<actimer_accumulate()> and C<actimer_accumulate_all_modules()> do nothing
+(they do not erase any data); C<actimer_erase_all_totals()> is
+equivalent to C<actimer_erase_all_modules()>; and the functions that get
+totals are equivalent to the functions that get local data.
+
+=item C<ACTIMER_STACK_SIZE>
+
+If set, and C<ACTIMER_MAIN> is defined, sets the size of the timer stack
+for the current module.  Otherwise B<actimer> chooses a reasonable
+default value.
+
+=back
+
+=head2 Access To Internals
+
+The following functions are provided for the benefit of frameworks that
+want to collect and report timing data for all the modules in a program.
+
+=over
+
+=item C<actimer_thread_t* actimer_acquire_totals(double times[3]);>
+
+Returns a pointer to the internal actimer data structure that holds the
+process-wide timing totals for all modules.  This structure is defined in
+C<actimer.h> and is not documented elsewhere.  It may change in future
+versions of B<actimer>.  This function acquires the global actimer lock to
+prevent other threads from changing the totals while they are in use.  If
+I<times> is not C<NULL>, it also writes the following values, measured in
+microseconds: C<times[0]> is the sum over threads of the wall-clock time
+during which that thread was active; C<times[1]> is the sum over threads of
+the CPU time (user + system) charged to that thread, typically as reported
+by C<getrusage()>; and C<times[2]> is the length of time since the global
+timings were created or last erased (not multiplied by the number of
+threads).
+
+=item C<void actimer_print_summary(actimer_printer_f* printer, void* target, const char* tag, actimer_context_t* base, actimer_stats_t* stats, int which, double times[3]);>
+
+Given a linked list of actimer contexts (one per module) starting with a
+I<base> context, prints a timing summary to the given I<stream> in the same
+format used by C<actimer_summarize_general()>, except that each line begins
+with the given I<tag> rather than "actimer>".  If I<stats> is not C<NULL>,
+it must contain a parallel linked list of summary statistics, one per context,
+and the output will be augmented with these statistics.  The I<which> argument
+determines whether to print (1) exclusive timings only, (2) inclusive
+timings only, or (3) both if they differ.  The values in the I<times> array
+are measured in microseconds, and are interpreted as described for
+C<actimer_acquire_totals()>.  If the timing values in the actimer contexts
+represent averages across processes, then the I<times> values should also
+be averages across processes.
+
+=item C<void actimer_release_totals(actimer_thread_t* totals, bool reset);>
+
+When the caller of C<actimer_acquire_totals()> is finished with the data
+structure, it should call C<actimer_release_totals()> to release the global
+actimer lock.  This function optionally resets the totals, as
+C<actimer_summarize()> always does.
+
+=back
+
+Unlike C<actimer_summarize()>, the functions described above do not pause
+running timers and do not automatically call C<actimer_accumulate_all_modules()>.
+
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

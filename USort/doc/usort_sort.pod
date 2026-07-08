@@ -1,0 +1,217 @@
+=pod
+
+=head1 NAME
+
+usort_sort, usort_sort_expert - use a sorter object to sort
+
+=head1 SYNOPSIS
+
+  #include <usort.h>
+
+  int64_t usort_sort(usort_t* sorter, int64_t n_items,
+                     void* data, void* scratch);
+
+  int64_t usort_sort_expert(usort_t* sorter, int64_t n_items,
+                            const uint64_t counts[], void* data,
+                            void* output, void* scratch,
+                            uint64_t thumb_index[]);
+
+=head1 DESCRIPTION
+
+The given I<sorter>, with all of its parameters and options, is used to
+sort the I<data> array of I<n_items> items.  Among other things, the
+sorter determines the item size and the location of the key bits within
+each item.  The sorted items are placed back into the I<data> array by
+B<usort_sort()>, or into the I<output> array by B<usort_sort_expert()>.
+
+If I<scratch> is not C<NULL>, then it must point to an array whose size
+in bytes is at least the value returned by C<usort_get_scratch_size()>.
+If I<scratch> is C<NULL>, then B<usort_sort()> or B<usort_sort_expert()>
+will allocate this amount of memory internally and deallocate it before
+returning.
+
+The pointers I<data> and I<scratch> must be properly aligned for the
+input items, and furthermore I<data> (for B<usort_sort()>) or I<output>
+(for B<usort_sort_expert()>) must be properly aligned for the output
+items.  We say that a pointer I<p> is I<properly aligned> for items of
+size I<s> if I<p> is a multiple of the largest power of 2 that divides
+I<s>, or if I<p> is a multiple of 8 and the sorter options do not
+include C<USORT_FULLYALIGNED>.  Thus in most cases it suffices if all
+non-NULL pointers supplied are 8-byte aligned.  But if, for instance,
+C<USORT_FULLYALIGNED> was specified and the item size is 16 bytes, then
+the I<data> and I<scratch> pointers, at least, would need to be 16-byte
+aligned.
+
+=head2 Multithreading
+
+If the sorter options include C<USORT_THREADS>(I<n>) with I<n> greater than
+1, then B<usort_sort()> expects to be called by a thread in a serial Loom
+warp with at least I<n> threads.  It uses worker threads in that task to
+assist with the sorting.
+
+If Loom is not operating or the number of threads in the current warp is
+less than I<n>, the behavior of B<usort_sort()> depends on whether the
+sorter is strict.  (A strict sorter is one that was created with the
+option C<USORT_STRICT>.)  If the sorter is strict, then the
+B<usort_sort()> simply returns with an appropriate error code.
+Otherwise, if Loom is not operating, then B<usort_sort()> calls
+C<loom_create()> to obtain the desired number of threads and calls
+C<loom_destroy()> before returning.  Repeatedly setting up and tearing
+down Loom may be inefficient, so any program that does a lot of
+multithreaded sorting should initialize Loom itself.  If B<usort_sort()>
+is called in a serial warp with fewer than I<n> threads, or it must
+initialize Loom and cannot obtain I<n> threads, then a nonstrict sorter
+will sort using the number of threads available.  As usual, efficiency
+may suffer.
+
+These remarks apply equally to B<usort_sort_expert()>.
+
+=head2 Expert Features
+
+Depending on the sorter options, B<usort_sort_expert()> may be called
+with the I<output> array overlapping, disjoint from, or identical with
+the I<data> array.  Even if the I<output> and I<data> arrays are
+disjoint, however, B<usort_sort_expert()> need not preserve the contents
+of the I<data> array.
+
+If B<usort_sort_expert()> is called with I<thumb_index> not C<NULL>, and
+the sorter options include C<USORT_THUMBBITS>(I<n>) for some positive
+integer I<n>, then I<thumb_index> must point to an array of length
+S<2^I<n> + 1>.  Under these conditions, B<usort_sort_expert()> fills in
+the I<thumb_index> array as follows.  For each integer I<k> in the range
+from 0 to S<2^I<n> - 1> inclusive, I<thumb_index>[I<k>] is set to the
+least index I<j> such that the top I<n> bits of the key of the I<j>th
+item in the sorted array, complemented if C<USORT_REVERSE> was
+specified and interpreted as an unsigned I<n>-bit integer, equals or
+exceeds I<k>.  In particular, I<thumb_index>[0] is set to zero.  The
+final element I<thumb_index>[2^I<n>] is set to the total number of items
+in the sorted array.  If B<usort_sort_expert()> fails, the content of the
+the I<thumb_index> array is undefined.
+
+If the sorter options include C<USORT_COUNTBITS>(I<n>) for some positive
+integer I<n>, then B<usort_sort()> cannot be used; rather,
+B<usort_sort_expert()> must be called with I<counts> pointing to an
+array of 2^I<n> values.  For each integer I<k> between 0 and
+S<2^I<n> - 1> inclusive, I<counts>[I<k>] must equal the number of items 
+in the I<data> array whose top I<n> key bits have the value I<k> when
+interpreted as an unsigned integer.  If incorrect counts are given, the
+behavior of B<usort_sort_expert()> is unpredictable; it may crash.
+
+=head1 RETURN VALUE
+
+On success, B<usort_sort()> returns the number of items remaining in the
+I<data> array, which is usually I<n_items> but can be smaller if the
+sorter was given the C<USORT_KILLUNIQUES> option.  Likewise, when
+successful, B<usort_sort_expert()> returns the number of items written
+to the I<output> array.  On failure, the return value of either function
+is one of the error codes listed below, which are negative integers.
+
+=head1 ERRORS
+
+=over
+
+=item C<USORT_BADALIGNMENT>
+
+The I<data> pointer, the I<scratch> pointer, or the I<output> pointer is
+not properly aligned.
+
+=item C<USORT_BADARRANGEMENT>
+
+The I<data> pointer and the I<output> pointer are not correctly arranged
+for this sorter (e.g., they are unequal when they are supposed to be
+equal, or overlapping when they are supposed to be disjoint), and either
+the sorter is strict or it was impossible to sort with the actual
+arrangement.
+
+=item C<USORT_BADSCRATCH>
+
+The I<scratch> array overlaps either the I<data> array or the I<output>
+array.
+
+=item C<USORT_BADSORTER>
+
+The I<sorter> is corrupt or has been destroyed.
+
+=item C<USORT_BADWARP>
+
+Multithreaded sorting was requested and the calling thread is part of a
+parallel or tangled warp, rather than a serial warp.
+
+=item C<USORT_NOCOUNTS>
+
+Counts were promised but not supplied (I<counts> is C<NULL>).
+
+=item C<USORT_NOLOOM>
+
+The sorter is strict, multithreaded sorting was requested, and Loom is
+not operating.
+
+=item C<USORT_NONSENSE>
+
+The given number of items is negative, or I<sorter> is C<NULL>,
+or I<n_items> is positive and I<data> is C<NULL>.
+
+=item C<USORT_OUTOFMEMORY>
+
+The sorter was unable to allocate enough memory to finish sorting.  If
+the sorter is strict, this error will be returned whenever the full
+amount of scratch space cannot be allocated.
+
+=item C<USORT_TOOFEWTHREADS>
+
+The sorter is strict and the number of available threads is less than
+the number requested.
+
+=item C<USORT_TOOMANYITEMS>
+
+The sorter is strict and I<n_items> is greater than the number of items
+the sorter expects (that is, greater than the I<n_items> argument that
+was passed to C<usort_create()>).
+
+=back
+
+=head1 EXAMPLES
+
+The following example illustrates sorting 16-byte items into buckets on the
+top I<h> bits of the first 8-byte word, and retaining the knowledge of the
+bucket boundaries.  For brevity, error checking is omitted.  The macro
+C<_maskl> comes from F<bitops.h>.
+
+  extern void process_bucket(size_t n, uint64_t bucket[n][2]);
+  uint64_t (*array)[2] = ...;
+
+  const uint64_t mask[2] = { _maskl(h), 0 };
+  const uint64_t options = USORT_UNIFORM | USORT_THUMBBITS(h);
+  usort_t* sorter = NULL;
+  usort_create(n_items, 16, mask, USORT_NOBOUND, options, &sorter);
+
+  // Sort the array in place, with a modest amount of scratch space
+  uint64_t* index = malloc(1 + ((size_t)1 << h));
+  usort_sort_expert(sorter, n_items, NULL, array, array, NULL, index);
+
+  for (int64_t i = 0; (i >> h) == 0; i++)
+    process_bucket(index[i + 1] - index[i], array + index[i]);
+  free(index);
+
+=head1 NOTES
+
+The call B<usort_sort>C<(sorter, n_items, data, scratch)> is equivalent
+to B<usort_sort_expert>C<(sorter, n_items, NULL, data, data, scratch, NULL)>.
+
+It is never an error to call B<usort_sort_expert> with I<thumb_index> =
+C<NULL>, even if the sorter options include C<USORT_COMPRESS>.  In that
+case, however, the caller had better know the counts of the high bits of
+the keys, or else information will be lost.
+
+=head1 BUGS
+
+Quite a few optimizations remain to be implemented.
+
+=head1 SEE ALSO
+
+L<usort_create(3)|usort_create>,
+L<usort_error_string(3)|usort_error_string>,
+L<usortx(3)|usortx>,
+L<usort(7)|usort>
+
+=cut

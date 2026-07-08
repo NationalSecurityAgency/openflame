@@ -1,0 +1,101 @@
+=pod
+
+=head1 NAME
+
+loom_get_result, loom_poll_result - retrieve a subtask result
+
+=head1 SYNOPSIS
+
+  #include <loom.h>
+
+  void* loom_get_result(void);
+  int loom_poll_result(void** result, double wait,
+                       uint64_t options);
+
+=head1 DESCRIPTION
+
+These functions try to retrieve one result of type C<void*> from the
+current task's result queue, which holds results returned and/or posted
+by subtasks.  If successful, they also remove the result from the queue.
+
+The function B<loom_get_result()> retrieves the result at the head of the
+result queue, if any, and otherwise returns C<NULL>.  The function
+B<loom_poll_result()> looks for a result in the queue, and if one exists,
+it places the first result in C<*>I<result>.  If not, it waits for up to
+I<wait> seconds; as soon as a result appears, it places the result in
+C<*>I<result> and returns.  If I<wait> seconds elapse with no result
+appearing on the result queue, B<loom_poll_result()> writes C<NULL> to
+C<*>I<result> and returns the value C<LOOM_TIMEDOUT>.
+
+If the I<wait> parameter is set to the special value C<LOOM_FOREVER>,
+then B<loom_poll_result()> will block indefinitely while waiting for an
+appropriate result.
+
+When B<loom_poll_result()> is called from a parallel warp, it has the same
+effect as B<loom_get_result()>; the I<wait> parameter and the options are
+ignored.  (In a parallel warp, no subtasks can be executed without all
+threads in the warp collectively calling C<Loom_Execute()>,
+so no new results will ever be posted to the queue.)
+
+=head1 OPTIONS
+
+=over
+
+=item C<LOOM_POLL_ANY>
+
+This option has no effect.  It is provided for backward compatibility.
+
+=item C<LOOM_POLL_ASSIST>
+
+Allows the calling thread to work on subtasks as long as no result is
+available, there are unlaunched subtasks, and I<wait> seconds have not
+elapsed.  When this option is given, B<loom_poll_result()> is not
+guaranteed to return within I<wait> seconds or soon thereafter, because it
+may be stuck working on a subtask.  This option is ignored if the warp is
+parallel or I<wait> is zero.
+
+=back
+
+=head1 RETURN VALUE
+
+B<loom_get_result()> returns the result retrieved from the result queue,
+or C<NULL> if the queue was empty.
+
+B<loom_poll_result()> returns zero if it wrote a non-NULL result to
+C<*>I<result>, and otherwise returns one of the error codes below.
+
+=head1 ERRORS
+
+=over
+
+=item C<LOOM_NOTHING>
+
+The I<wait> parameter was either nonpositive or ignored, and no result
+was available.
+
+=item C<LOOM_FINISHED>
+
+No result is available and all enqueued tasks are complete, so no result
+can become available until more tasks are enqueued.
+
+=item C<LOOM_TIMEDOUT>
+
+The given number of seconds elapsed without a result becoming available.
+
+=back
+
+=head1 SEE ALSO
+
+L<loom_enqueue_parallel(3)|loom_enqueue>,
+L<loom_post_result(3)|loom_post_result>,
+L<loom(7)|loom>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

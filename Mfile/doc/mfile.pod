@@ -1,0 +1,119 @@
+=pod
+
+=head1 NAME
+
+mfile - lightweight wrapper for mmap
+
+=head1 SYNOPSIS
+
+ #include <mfile.h>
+
+ int    mfile_open(mfile_t **_mf, const char *path, uint64_t mode);
+ int    mfile_close(mfile_t *mf);
+
+ void*  mfile_address(mfile_t *mf, size_t cast_size);
+ void*  mfile_slice(mfile_t *mf, size_t cast_size, size_t offset,
+                    size_t count);
+ int    mfile_truncate(mfile_t *mf, size_t cast_size, size_t count);
+
+ size_t mfile_file_size(mfile_t *mf);
+ size_t mfile_count(mfile_t *mf);
+
+ const char *mfile_error(mfile_t *mf);
+
+=head1 DESCRIPTION
+
+This library provides a lightweight wrapper around the C<mmap()> system
+call.  The intended uses are to access binary data and to serialize data
+structures.
+
+To use the library, first call B<mfile_open()> with the I<path> to a file
+and an access I<mode>.  The valid options for I<mode> are the constants
+C<MFILE_READ_ONLY> and C<MFILE_READ_WRITE>.  Whether or not the file can be
+opened, a pointer to a new C<mfile_t> will be placed in *I<_mf>.  If the
+file does not exist and the I<mode> is C<MFILE_READ_WRITE>, then
+B<mfile_open()> will attempt to create it with protection mode 0644,
+restricted by the process umask.  If B<mfile_open()> fails, the resulting
+C<mfile_t> object will only be useful for calling B<mfile_error()> to
+obtain an error message.
+
+In any case B<mfile_close()> tries to dispose of the object, closing the
+underlying file and releasing all associated resources.  It can fail, in
+which case its I<mf> argument remains valid and can be passed to
+B<mfile_error()>.
+
+Given an C<mfile_t> object, one can call B<mfile_address()> or
+B<mfile_slice()> to regard the file, or a portion of it, as an array of
+items each of I<cast_size> bytes.  On success, the returned pointer can be
+used (after casting to an appropriate type) to access the items directly.
+In B<mfile_slice()>, the relevant part of the file starts at an I<offset>
+from the beginning measured in bytes, and only I<count> items are mapped.
+In B<mfile_address()>, the whole file is mapped starting at the beginning,
+except that any partial item at the end is excluded.  These functions can
+be called repeatedly with the same I<mf> argument, but each such call
+invalidates the pointer returned by the previous call to B<mfile_address()>
+or B<mfile_slice()> on that I<mf>.
+
+If an C<mfile_t> was obtained with access mode C<MFILE_READ_WRITE>, then
+one can call B<mfile_truncate()> on it, which sets the length of the
+underlying file to I<count> times I<cast_size> bytes, padding it out with
+zero bytes if necessary.  This length is measured from the beginning,
+ignoring any previous I<offset> argument to B<mfile_slice()>.  A successful
+call to B<mfile_truncate()> on I<mf> invalidates any pointer previously
+returned by B<mfile_address()> or B<mfile_slice()> for that I<mf>.
+
+Calling B<mfile_file_size()> on I<mf> returns the current size, in bytes,
+of the file that backs I<mf>.  This function tracks changes made by
+B<mfile_truncate()> on I<mf>, but not changes made by other operations on
+the file.  If B<mfile_open()> failed, then B<mfile_file_size()> returns 0.
+
+The function B<mfile_count()> returns the number of items in the current
+mapping established by B<mfile_address()> or B<mfile_slice()>.  If neither
+of these functions has been called successfully on I<mf>, or if
+B<mfile_truncate()> has been called successfully on I<mf> more recently,
+then B<mfile_count()> returns 0.
+
+=head1 RETURN VALUES
+
+The functions B<mfile_open()>, B<mfile_close()>, and B<mfile_truncate()>
+return 0 on success and 1 on error.
+
+The functions B<mfile_address()> and B<mfile_slice()> return a valid
+pointer on success and C<NULL> on error.
+
+=head1 ERRORS
+
+When an error occurs, a string describing the error is stored in the mfile
+object.  This string can be retrieved by calling B<mfile_error()>.  It
+remains valid until the next error occurs on the same I<mf> object.
+
+Because B<mfile_address()> is essentially a special case of
+B<mfile_slice()>, most errors that occur in a call to B<mfile_address()>
+will appear to come from B<mfile_slice()>.
+
+=head1 EXAMPLE
+
+The following code illustrates the effect of the basic B<mfile> functions.
+
+ mfile_t *mf;
+ if (mfile_open(&mf, path, MFILE_READ_ONLY)) {
+   fprintf(stderr, "%s\n", mfile_error(mf));
+   exit(1);
+ }
+
+ float *data = mfile_address(mf, sizeof(float));
+
+ printf("%s has %zu floats\n", path, mfile_count(mf));
+ printf("element 15 (zero based) is %f\n", data[15]);
+
+ data = mfile_slice(mf, sizeof(float), 15, 1);
+ fprintf("element 15 (zero based) is %f accessed via slice\n", data[0]);
+
+ mfile_close(mf);
+
+=head1 NOTES
+
+B<mfile> does not account for the endianess of the machine, so the byte
+ordering of multi-byte elements must be handled by the application.
+
+=cut

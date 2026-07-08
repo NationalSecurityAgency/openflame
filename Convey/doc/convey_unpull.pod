@@ -1,0 +1,65 @@
+=pod
+
+=head1 NAME
+
+convey_unpull - undo a pull operation
+
+=head1 SYNOPSIS
+
+  #include <convey.h>
+
+  int convey_unpull(convey_t* c);
+
+=head1 DESCRIPTION
+
+A call to B<convey_unpull()> tries restore a previously pulled item to the
+conveyor.  The item in question is the most recently pulled item that has
+not been unpulled.  If the unpull succeeds, then the item can be pulled
+again later.  This operation is legal whenever the local state is not
+'dormant' -- see L<convey_pull()|convey_pull> -- but it is only guaranteed
+to succeed if the last operation on I<c> was a successful C<convey_pull()>,
+C<convey_apull()>, or C<convey_epull()>.
+
+If the conveyor state is 'complete', then a successful unpull changes
+the state to 'cleanup'.
+
+=head1 RETURN VALUE
+
+On success, the return value is C<convey_OK>; on failure, the return value
+is C<convey_FAIL>.
+
+=head1 ERRORS
+
+A negative return value indicates a severe error, whose meaning can be
+discovered by calling C<convey_error_string()> on the return value.  The
+only plausible severe errors are that the conveyor I<c> is C<NULL> or in
+the wrong state ('dormant').
+
+=head1 NOTES
+
+The B<convey_unpull()> operation is provided for convenience when using a
+pair of conveyors to carry requests and responses.  If the push of a
+response fails, the application can unpull the corresponding request in
+order to pull it and process it again later.
+
+If reprocessing requests is undesirable, the application could instead
+store the response somewhere and remember to push it before pulling any
+further requests.  In this case B<convey_unpull()> would not be needed.
+
+=head1 SEE ALSO
+
+L<convey_apull(3)|convey_pull>,
+L<convey_epull(3)|convey_pull>,
+L<convey_error_string(3)|convey_error_string>,
+L<convey_pull(3)|convey_pull>,
+L<conveyors(7)|conveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

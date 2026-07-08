@@ -1,0 +1,4 @@
+#!/bin/sh
+
+perl cases.pl -h test.in | cmp -s - test.h || exit 1
+perl cases.pl -f -l -n -p test.in | awk -f simplify.awk | cmp -s - test.out || exit 1

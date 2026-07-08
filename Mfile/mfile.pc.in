@@ -1,0 +1,11 @@
+prefix=@prefix@
+exec_prefix=@exec_prefix@
+libdir=@libdir@
+includedir=@includedir@
+
+Name: mfile
+Description: Utility library for mapping files into memory
+Version: @PROJECT_VERSION@
+Requires:
+Libs: -L${libdir} -lmfile
+Cflags: -I${includedir}

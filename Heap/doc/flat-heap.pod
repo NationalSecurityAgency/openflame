@@ -1,0 +1,144 @@
+=pod
+
+=head1 NAME
+
+flat-heap.h - supermacro for holding the top N items of any user-defined type
+
+=head1 SYNOPSIS
+
+ #define HEAP_NAME token
+ #define token_HEAP_ENTRY entry_t
+ #define token_HEAP_INIT ...
+ #define token_HEAP_COMPARE ...
+ #include <flat-heap.h>
+
+ static int      token_heap_create(entry_t **H, size_t heap_size,
+                                   void* (*allocator)(size_t bytes));
+ static void     token_heap_destroy(entry_t *H,
+                                    void (*deallocator)(void *ptr));
+ static size_t   token_heap_reset(entry_t *H);
+ static size_t   token_heap_size(entry_t *H);
+ static entry_t *token_heap_insert(entry_t *H, entry_t entry)
+ static entry_t *token_heap_threshold(entry_t *H)
+ static size_t   token_heap_sort(entry_t *H);
+ static void     token_heap_unsort(entry_t *H);
+
+=head1 DESCRIPTION
+
+The B<flat-heap.h> header defines a data structure, called a heap, that
+holds a collection of items, called entries, of a user-defined type.  Its
+primary purpose is to retain the best I<heap_size> entries, according to a
+user-defined criterion, from the entries given to it.  Its secondary
+purpose is to present these best entries as an array in sorted order.  The
+heap does not support an extract operation and hence cannot be used as a
+priority queue.
+
+A flat-heap entry is a user-defined type, normally a struct.  User code
+defines several macros to configure the heap and then includes
+B<flat-heap.h>.  Each heap type has a unique prefix, specified by
+C<HEAP_NAME>, so B<flat-heap.h> can be included multiple times in the same
+source file.
+
+=head2 Required Parameters
+
+The following macros must be defined before inclusion of B<flat-heap.h>.
+
+=over
+
+=item C<HEAP_NAME>
+
+The C<HEAP_NAME> macro should be defined to some unique token, which will
+prefix the following interfaces.  After inclusion of B<flat-heap.h>,
+C<HEAP_NAME> is unset.
+
+=item C<token_HEAP_ENTRY>
+
+Defines the type of the entries in the flat-heap.
+
+=item C<token_HEAP_INIT>
+
+Used as the expression for initializing empty entries of the flat-heap.
+
+=item C<token_HEAP_COMPARE(A, B)>
+
+Determines the ordering of entries.  If I<A> is better, it returns false.
+If I<B> is better, it returns true.
+
+=back
+
+=head2 Provided Interface
+
+=over
+
+=item B<token_heap_create()>
+
+Creates a new heap with I<heap_size> entries, allocating any associated
+memory using I<allocator> (which has the prototype of C<malloc()> and
+defaults to it), and places the result in *I<H>.  Initially all elements
+of the collection are set to C<token_HEAP_INIT>.
+
+=item B<token_heap_destroy()>
+
+Destroys a heap I<H>, freeing all associated memory with I<deallocator>
+(which has the prototype of C<free()> and defaults to it).
+
+=item B<token_heap_reset()>
+
+Resets all heap entries to C<token_HEAP_INIT>, sets the count of
+successfully inserted items to zero, and returns the heap size.
+
+=item B<token_heap_size()>
+
+Returns the heap size, namely the I<heap_size> argument given to
+B<token_heap_create()>.
+
+=item B<token_heap_insert()>
+
+Attempts to insert I<entry> into the heap, and returns a pointer to the
+worst entry in the heap.
+
+=item B<token_heap_threshold()>
+
+Returns a pointer to the worst entry in the heap.
+
+=item B<token_heap_sort()>
+
+Sorts the entries in the heap I<H>, after which I<H> can be treated as a
+pointer to an array of entries in sorted order from best to worst.  Returns
+the minimum of the heap size and the count of successful heap inserts
+(those for which the new entry was better than the worst entry at the
+time).
+
+=item B<token_heap_unsort()>
+
+Restores the heap after a call to B<token_heap_sort()> so that more entries
+can be inserted.
+
+=back
+
+Calling B<token_heap_insert()> after B<token_heap_sort()>, but before
+B<token_heap_unsort()> or B<token_heap_reset()>, is illegal.  No check is
+made for this condition; it results in undefined behavior.  Calling
+B<token_heap_threshold()> when the heap is sorted yields a pointer to
+the best entry instead of the worst entry.
+
+=head1 EXAMPLE
+
+The following code shows how to instantiate the flat-heap functions.
+
+  typedef struct entry_t { int score; char tag[16]; } entry_t;
+  #define HEAP_NAME                 example
+  #define example_HEAP_ENTRY        entry_t
+  #define example_HEAP_INIT         (entry_t){0}
+  #define example_HEAP_COMPARE(A,B) ((A).score < (B).score)
+  #include <flat-heap.h>
+
+=head1 NOTES
+
+Unlike L<heap.h(3)|heap>, B<flat-heap.h> implements a heap as a monolithic
+array, which enables client code to access the object returned from
+B<token_heap_create()> function as an array of entries.
+
+=head1 SEE ALSO
+
+L<heap.h(3)|heap>

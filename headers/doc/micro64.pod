@@ -1,0 +1,138 @@
+=pod
+
+=head1 NAME
+
+micro64.h - typedefs and macros for integer types and endianness
+
+=head1 SYNOPSIS
+
+ #include <micro64.h>
+
+=head1 DESCRIPTION
+
+The B<micro64> header file provides types for integral types of specific
+sizes (in bits).  In addition it provides compile-time and run-time
+information to the programmer on the endianness of their platform.
+
+B<Micro64> now depends on C99 and includes the <stdint.h> header which
+provides all these types, along with other functionality:
+
+  int8_t    uint8_t
+  int16_t   uint16_t
+  int32_t   uint32_t
+  int64_t   uint64_t
+
+Note that the only guarantee is that these types contain I<at least>
+the specified number of bits.  So correct code should only assume that
+sizeof(uintX_t) >= 8*X.  But in practice one finds that the equality
+holds on nearly all systems.
+
+In addition these macros are provided for appending types to constants:
+
+  INT8_C()   UINT8_C()
+  INT16_C()  UINT16_C()
+  INT32_C()  UINT32_C()
+  INT64_C()  UINT64_C()
+
+Code which depends on endianness (e.g. where raw binary I/O is
+performed on > byte-sized items) can use the following static inline
+functions:
+
+  static inline bool m64_little_endian( void );
+  static inline bool m64_big_endian( void );
+
+Both functions are available on all machines, with one returning I<true>
+and one returning I<false> on any particular computer, depending on
+its endianness.  As static inline functions there is essentially zero
+overhead with these functions.
+
+While the functions above are recommended as the cleanest approach,
+occasionally code requires knowledge of endianness at compile time.
+To support those cases, exactly one of these macros will be defined:
+
+B<M64_BIG_ENDIAN> - defined (value 1) on big-endian architectures
+
+B<M64_LITTLE_ENDIAN> - defined (value 1) on little-endian
+architectures
+
+=head1 NOTES
+
+1. B<micro64> predates C99 and historically used these names for types:
+
+  int8    uint8
+  int16   uint16
+  int32   uint32
+  int64   uint64
+
+For new code it is recommended to use the C99 types, but older codes
+can be compiled with the old names if one sets C<-DM64_LEGACY_TYPES=1> on
+their compile line. If C<M64_LEGACY_TYPES> is left undefined, it currently
+defaults to 1, but will default to 0 in the future.
+
+When C<M64_LEGACY_TYPES> has a nonzero value (either explicitly or by
+default), B<micro64> defines a few older macros that are not documented
+here, as their use is deprecated.
+
+2. The pre-C99 version of B<micro64> defined exactly one of
+two macros, C<BIG_ENDIAN> or C<LITTLE_ENDIAN>, to indicate
+endianness. Unfortunately some OSes (BSD, Linux) in some
+compilation modes set I<both> these macros and expect user code to
+do things like
+
+  #if (BYTE_ORDER == BIG_ENDIAN)
+  ...
+
+This behavior completely breaks code designed for the old B<micro64>,
+so we now have different names and in fact recommend the use of the
+B<m64_little_endian> and B<m64_big_endian> functions instead.
+
+=head1 MIGRATION
+
+1. Existing codes which depend on the classic endianness behavior of
+B<micro64> can get this old behavior by compiling with
+
+  -DM64_ENDIAN_STANDARD=0
+
+2. Codes which desire the new behavior should be compiled in this way:
+
+  -DM64_ENDIAN_STANDARD=1
+
+3. Codes which use the old names (BIG_ENDIAN, LITTLE_ENDIAN) but which
+don't set M64_ENDIAN_STANDARD to either 0 or 1 will fail due to the
+use of "poison" directives in the header, at least when compiled with
+GCC or GCC-compatible compilers.  The point is to draw the user's
+attention to this issue, if it exists in their code, and force them to
+either modify the code to the new standard (preferred) or to cause
+them to explicitly invoke the legacy behavior if the code cannot be
+easily modified.
+
+=head1 EXAMPLES
+
+  #include <micro64.h>
+  #include <bitops.h>  // for _byteswap macros
+
+  FILE *in = NULL;
+  uint64_t data[NUM];
+  ssize_t read_words = 0;
+  int64_t i;
+
+  in = fopen( "testfile", "r" );
+  read_words = fread( data, sizeof(*data), NUM, in );
+  if (m64_little_endian( )) {
+    // if necessary, convert from big-endian:
+    for (i = 0; i < read_words; i++)
+      data[i] = _byteswap64( data[i] );
+  }
+
+
+=head1 SEE ALSO
+
+L<bitops(3)|bitops>
+L<multisort(3)|multisort>
+L<xorspp(3)|xorspp>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

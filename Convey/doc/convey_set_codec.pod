@@ -1,0 +1,87 @@
+=pod
+
+=head1 NAME
+
+convey_set_codec - set up bespoke compression and decompression
+
+=head1 SYNOPSIS
+
+  #include <convey.h>
+
+  int convey_set_codec(convey_t* c, const convey_codec_t* codec, void* arg);
+
+  extern const convey_codec_t convey_standard_codec;
+
+=head1 DESCRIPTION
+
+When a conveyor supports compression of message buffers, the collective
+operation B<convey_set_codec()> can be used to provide custom compression
+and decompression operations, or to disable and enable a standard
+compression mechanism.  It can only be performed when the state is
+'dormant' -- that is, before the first C<convey_begin()>, or between
+C<convey_reset()> and C<convey_begin()>.
+
+If I<codec> is C<NULL>, then compression is disabled.  Otherwise I<codec>
+must point to a C<convey_codec_t> structure that contains certain function
+pointers, and I<arg> will be retained in order to be passed (indirectly) to
+those functions (I<arg> may be C<NULL>).  The structure *I<codec> is not
+copied; it must remain valid throughout the operation of the conveyor.
+Using the value B<&convey_standard_codec> for I<codec> restores the
+default compression mechanism.
+
+Compression is an advanced feature that may have little or no benefit,
+depending on the speed of communication relative to the available
+computational cycles.  For details about compression, and how to write a
+custom codec, consult the header file C<convey_codec.h>.
+
+=head1 RETURN VALUE
+
+The return value is C<convey_OK> (positive) on success, C<convey_FAIL>
+(zero) if the conveyor does not support compression, and a negative value
+if the state is wrong or some other severe error occurs.
+
+=head1 ERRORS
+
+A negative value can be converted to an error string by calling
+C<convey_error_string()>.  Possible error conditions include:
+
+=over
+
+=item *
+
+The conveyor I<c> is C<NULL>
+
+=item *
+
+The conveyor I<c> is in the wrong state (not dormant)
+
+=item *
+
+A memory allocation failed
+
+=back
+
+=head1 NOTES
+
+The standard codec tries to compress out bits that are constant in every
+item.  For example, if one is sending integers whose high bits are always
+zero, then these bits can be automatically dropped to save bandwidth.
+Naturally, this idea works only for rigid (non-elastic) conveyors.
+
+=head1 SEE ALSO
+
+L<convey_begin(3)|convey_begin>,
+L<convey_error_string(3)|convey_error_string>,
+L<convey_features(3)|convey_features>,
+L<convey_reset(3)|convey_reset>,
+L<conveyors(7)|conveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

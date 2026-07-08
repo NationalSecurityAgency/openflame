@@ -1,0 +1,122 @@
+=pod
+
+=head1 NAME
+
+mpp_int_swap, mpp_int_fetch, mpp_int_set, mpp_long_swap, mpp_long_fetch,
+mpp_long_set, mpp_float_swap, mpp_float_fetch, mpp_float_set, mpp_double_swap,
+mpp_double_fetch, mpp_double_set, mpp_int_fadd, mpp_int_add, mpp_int_cswap,
+mpp_long_fadd, mpp_long_add, mpp_long_cswap - inter-PE atomics (OpenSHMEM only)
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ int    mpp_int_swap     (int *dst, int val, int pe);
+ int    mpp_int_fetch    (int *dst, int pe);
+ void   mpp_int_set      (int *dst, int val, int pe);
+ long   mpp_long_swap    (long *dst, long val, int pe);
+ long   mpp_long_fetch   (long *dst, int pe);
+ void   mpp_long_set     (long *dst, long val, int pe);
+ float  mpp_float_swap   (float *dst, float val, int pe);
+ float  mpp_float_fetch  (float *dst, int pe);
+ void   mpp_float_set    (float *dst, float val, int pe);
+ double mpp_double_swap  (double *dst, double val, int pe);
+ double mpp_double_fetch (double *dst, int pe);
+ void   mpp_double_set   (double *dst, double val, int pe);
+ int    mpp_int_fadd     (int *dst, int val, int pe);
+ void   mpp_int_add      (int *dst, int val, int pe);
+ int    mpp_int_cswap    (int *dst, int cond, int val, int pe);
+ long   mpp_long_fadd    (long *dst, long val, int pe);
+ void   mpp_long_add     (long *dst, long val, int pe);
+ long   mpp_long_cswap   (long *dst, long cond, long val, int pe);
+
+=head1 DESCRIPTION
+
+The B<swap> functions perform an atomic swap on the symmetric,
+remote location specified, returning the prior value.
+
+The B<fetch> functions perform an atomic get on the symmetric, remote
+location specified.
+
+The B<set> functions perform an atomic put on the symmetric, remote
+location specified.
+
+The B<fadd> functions perform a fetching atomic add to the specified
+symmetric, remote location, returning the original value.
+
+The B<add> functions perform an atomic add to the specified
+symmetric, remote location.
+
+The B<cswap> functions perform a remote conditional atomic
+swap. Specifically, if (and only if) I<cond> == I<*dst> on the remote
+PE I<pe>, then an atomic swap is performed, updating the location
+I<dst> to contain I<val>.  In either case, whether the swap happens or
+not, the prior value at location I<dst> is returned.
+
+=head1 RETURN VALUES
+
+The B<set> and B<add> functions are void. The remaining functions each
+return the value previously stored in the remote location, prior to
+any atomic update.
+
+=head1 NOTES
+
+Inter-PE atomics are only available with OpenSHMEM.  However, the
+calls will work within a PE for MPI and null/uniprocessor.
+
+In the OpenSHMEM case, these functions are thread-safe as long as the
+library was successfully initialized at runtime with multiple threading
+enabled (C<MPP_THREAD_MULTIPLE>: see L<mpp4_init>).  We expect future
+versions of OpenSHMEM to directly support efficient, thread-safe
+atomics.
+
+If a given memory location will be accessed by atomic operations, then
+it is recommended that one only use mpp atomic operations to access
+that location.  This will give correct behavior across the largest set
+of back-end OpenSHMEM implementations.  On some implementations it may
+be possible to perform loads and stores to such a location on the PE
+that owns it.  In such a case one should, at a minimum, use the
+volatile qualifier.
+
+In the null/uniprocessor case, atomics are implemented with GNUC
+intrinsics, if available. Otherwise they will use the runtime locks
+(if any) provided by the user at initialization. If neither is
+available then these routines are not thread-safe.
+
+=head1 EXAMPLES
+
+A small program in which the PEs race safely to place their own
+PE number in a shared location on PE 0.
+
+  #include <mpp_utilV4.h>
+
+  int main (int argc, char *argv[])
+  {
+    argc = mpp_util_init(argc, argv, mpp_init_null(0));  // no threading
+
+    static int race_winner = -1;
+    int oldval = mpp_int_cswap(&race_winner, -1, (int) MY_PROC, 0);
+
+    // success is indicated by oldval having the expected value
+    if (oldval == -1)
+      mprint(MY_PROC, 0, "I won the race\n");
+
+    // after all PEs finish, the result is settled
+    mpp_barrier(1);
+    mprint(0, 0, "PE %d won the race\n", race_winner);
+
+    // waits for all PEs, then tears down mpp mode and exits
+    mpp_util_end();
+  }
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_comm(3)|mpp4_comm>,
+L<mpp4_init(3)|mpp4_init>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

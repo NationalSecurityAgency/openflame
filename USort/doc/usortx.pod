@@ -1,0 +1,222 @@
+=pod
+
+=head1 NAME
+
+nusort, usortx - fast single-threaded sorting of small items
+
+=head1 SYNOPSIS
+
+  #include <usort.h>
+
+  int64_t usort(uint64_t* array, int64_t n, int64_t lb, int64_t ub);
+  int64_t nusort(uint64_t* array, int64_t n, int64_t lb, int64_t ub);
+  int64_t usortx(void* array, int64_t n, size_t s_item, uint64_t mask,
+                 void* scratch, size_t s_scratch, uint64_t flags);
+
+=head1 DESCRIPTION
+
+The functions B<usort()> and B<nusort()> sort an I<array> of I<n> unsigned
+64-bit quantities: the sort keys consist of the bits I<lb> through I<ub>
+inclusive, where 0 means the lowest-order bit.  If they are able to
+allocate sufficient scratch space, they perform a stable, out-of-place
+sort; if not, they perform an unstable, partly in-place sort that may be
+slower.  (A sort is stable if items with equal keys stay in their original
+order.)  Both functions have the same interface, but B<usort()> is much
+faster than B<nusort()> if the sort keys are uniformly distributed.  It
+will run correctly but more slowly than B<nusort()> if this assumption is
+violated.
+
+The function B<usortx()> is similar, but allows extra options: (0) an input
+flag specifies whether the keys are uniform; (1) multiword items can be
+sorted, although the sort key must be contained in the first word of an
+item; (2) halfword (32-bit) quantities can be sorted; (3) sorting can be
+done under an arbitrary mask within the first word; (4) the user can supply
+preallocated scratch space or control the amount of space to be allocated;
+(5) items whose keys are unique can be discarded, useful when sorting is
+being done to find duplicates; and (6) the user has some control over the
+sort radix.
+
+These functions constitute the "legacy" interface of the usort library.
+They are not deprecated, but the modern interface comprising
+C<usort_create()>, C<usort_sort()>, etc. is more powerful and flexible.
+Neither interface, however, directly supports sorting signed integers,
+floating-point values, or strings; all key fields are interpreted as
+unsigned integers.
+
+=head2 Arguments to usortx()
+
+=over
+
+=item *
+
+I<array>: A pointer to the array of items to be sorted.
+
+=item *
+
+I<n>: The number of items; must be nonnegative.
+
+=item *
+
+I<s_item>: The size of each item in bytes; must be 4 or a multiple of 8.
+
+=item *
+
+I<mask>: Specifies which bits of the first word to consider when sorting;
+must not be 0.  (If I<s_item> is 4, only the low 32 bits are significant
+and the rest must be 0.)
+
+=item *
+
+I<scratch>: Pointer to scratch space; can be C<NULL>.
+
+=item *
+
+I<s_scratch>: Size of scratch space in bytes; can be 0.
+
+=item *
+
+I<flags>: Logical OR of any subset of the values listed under L</OPTIONS>.
+
+=back
+
+The pointer I<array>, and the pointer I<scratch> if non-NULL, must be
+4-byte aligned if I<s_item>==4 and 8-byte aligned otherwise.
+
+=head2 Scratch space
+
+If B<usortx()> is called with I<scratch> non-C<NULL>, it will use only the
+I<s_scratch> bytes starting at address I<scratch> for scratch space, and if
+I<s_scratch> is zero, it will sort entirely in place.  If I<scratch> is
+NULL, then B<usortx()> allocates its own space and deallocates it before
+returning.  In this case it will allocate at most I<s_scratch> bytes if
+I<s_scratch> is nonzero, and otherwise try to allocate enough scratch space
+to sort stably (unless C<USORT_UNSTABLE> is selected) and as fast as possible.
+
+The amount of scratch space requested or allocated by B<usortx()> will
+depend, in general, on whether C<USORT_UNIFORM> is selected.
+
+
+=head1 OPTIONS
+
+The I<flags> for B<usortx()> can include any of the following values:
+
+=over
+
+=item *
+
+C<USORT_UNIFORM> if the keys are uniformly distributed;
+
+=item *
+
+C<USORT_BIGPAGES> if TLB misses can be ignored, which may affect
+the choice of radix;
+
+=item *
+
+C<USORT_UNSTABLE> if an unstable sort is acceptable, which may be faster;
+
+=item *
+
+C<USORT_PAREMASK> to avoid sorting on constant bits;
+
+=item *
+
+C<USORT_KILLUNIQUES> if items whose key matches no other item's key may be
+discarded; ignored unless C<USORT_UNIFORM>; implies C<USORT_UNSTABLE>.
+
+=back
+
+
+=head1 RETURN VALUES
+
+In the absence of the C<USORT_KILLUNIQUES> option, a return value of 0
+means that a stable sort was performed, while a return value of 1 means
+that an unstable sort was performed.  A negative return value indicates
+that an error occurred: -1 means that the parameters made no sense; -2
+means that the item size s is not supported; -3 means that either I<array>
+or I<scratch> is not properly aligned; -4 means that pointers require more
+than 64 bits on this system (unlikely!) or that a structure containing a
+single 32-bit item is not 4 bytes long (also unlikely), in which case
+halfwords cannot be sorted.  Finally, -5 means that an unknown flag was
+supplied.
+
+If the C<USORT_KILLUNIQUES> flag is given to B<usortx()>, a nonnegative
+return value I<r> is the number of items retained; only the first I<r>
+items in I<array>[] are then valid.  In this mode, B<usortx()> will try to
+discard most items whose keys are unique, but it does not guarantee to
+discard them all.  It will discard no items unless C<USORT_UNIFORM> is
+claimed, the mask bits are contiguous, and B<usortx()> is allowed to use
+scratch space.  The retained items will be sorted, but not stably.
+
+=head2 Query mode
+
+If I<array> is C<NULL>, the return value (assuming the other parameters are
+valid) is either the number of bytes of scratch space needed to guarantee
+stable sorting, or if B<usortx()> was called with the C<USORT_UNSTABLE>
+option, the preferred amount of scratch space for unstable sorting.
+
+
+=head1 NOTES
+
+Both B<usort()> and B<nusort()> rely on radix sorts that typically sort on
+5 or 6 bits per pass.
+
+=over
+
+=item 1.
+
+B<usort()> uses fixed-size pockets that are large enough so that overflow
+should be very rare on random input.  The pockets are cache-aligned and
+padded so that "prestashing" (write hints) can be used without
+bounds-checking.  Normally, B<usort()> sorts on some number of high-order
+bits and uses insertion sort to finish up.  Pocket overflow is detected
+before it can cause any harm.  If a sorting pass fails due to overflow,
+B<nusort()> is called to finish up.
+
+=item 2.
+
+B<nusort()> performs a straight radix sort using variable pocket sizes that
+are computed by counting.  During each sorting pass except the last,
+B<nusort()> accumulates the counts for the next sorting pass; this reduces
+memory traffic and saves time.  "Prestashing" used to be done, but the code
+doesn't know any current CPUs that support it.
+
+=item 3.
+
+If insufficient scratch space is available, both functions perform one or
+more recursive passes of in-place radix sorting, finishing up with
+insertion sort if necessary.
+
+=item 4.
+
+If C<USORT_PAREMASK> is specified, B<usortx()> makes an initial pass over
+the data to remove bits from the mask under which the data is constant.
+This may improve performance on structured data.
+
+=back
+
+Both B<usort()> and B<nusort()> try to allocate temporary storage at least
+as large than the array of data to be sorted (larger for B<usort()>).  The
+first invocation of either function for a given data size will be slower
+than normal if the process heap needs to be expanded.  The same is true of
+B<usortx()> when no workspace is given.
+
+Performance of B<nusort()>, or B<usortx()> without the C<USORT_UNIFORM>
+option, may suffer on some platforms due to cache thrashing if the keys are
+actually uniform and the data size is close to an exact multiple of a large
+power of two.
+
+
+=head1 RESTRICTIONS
+
+The code insists that pointers occupy at most 64 bits.  This should not be
+a problem in the foreseeable future.
+
+
+=head1 SEE ALSO
+
+L<usort_create(3)|usort_create>,
+L<usort_sort(3)|usort_sort>,
+L<usort(7)|usort>
+
+=cut

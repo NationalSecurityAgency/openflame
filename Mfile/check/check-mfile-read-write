@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+
+import subprocess
+import os
+
+def execute(command):
+    P = subprocess.Popen(command, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    P.wait()
+    return (P.returncode, P.stdout.readlines(), P.stderr.readlines())
+
+def check(path):
+    
+    """
+    >>> check('write')
+    (0, [b'20 20\\n', b'12 34\\n'], [])
+
+    >>> check('write')
+    (0, [b'12 34\\n', b'12 34\\n'], [])
+    """
+
+    return execute('./mfile-read-write ' + path)
+
+if __name__ == "__main__":
+    import doctest
+
+    os.remove('write') if os.path.exists('write') else None
+
+    with open('write', 'w') as io:
+        io.write('  ')
+        io.close()
+
+    doctest.testmod(raise_on_error=True)
+
+    os.remove('write')

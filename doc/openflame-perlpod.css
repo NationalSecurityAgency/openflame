@@ -1,0 +1,21 @@
+body {
+  margin-left:3em;
+  margin-right:3em;
+}
+h1 {
+  font-size:150%;
+  color:#990000;
+}
+h2 {
+  font-size:120%;
+  color:#990000;
+}
+p {
+  margin-top:0.25em;
+}
+dt {
+  font-weight:bold;
+}
+code {
+  font-size:108%;
+}

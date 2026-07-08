@@ -1,0 +1,397 @@
+=pod
+
+=head1 NAME
+
+mpp_sortnp_create, mpp_sortnp_destroy, mpp_sortnp,
+mpp_sortnp_create_expert, mpp_sortnp_info, mpp_sortnp_compute_hole -
+parallel in-place sorting of binary data
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ int64_t mpp_sortnp_create  (int64_t max_items, size_t item_sz, int64_t start_bit,
+                             int pe_count, int td_count, sortnp_t **sorter_out);
+ void    mpp_sortnp_destroy (sortnp_t *sorter);
+ int64_t mpp_sortnp         (void *Data, int64_t data_count, sortnp_t *sorter,
+                             void *usort_scratch, void *oop_buf);
+
+Link with I<-lmpp_utilV4_sortnp> (see L</Linkage> notes below)
+
+=head2 Expert Routines
+
+ int64_t mpp_sortnp_create_expert (sortnp_opt_t opt, sortnp_t **sorter_out);
+ void    mpp_sortnp_info          (FILE *fp, sortnp_t *sorter, ssize_t *uss_sz, ssize_t *oop_sz);
+ int64_t mpp_sortnp_compute_hole  (int64_t max_items, int pe_count, double drop_prob);
+
+ typedef struct sortnp_opt {
+   int64_t max_items;
+   size_t  item_sz;
+   int64_t start_bit;
+   ssize_t usort_scratch_sz;
+   ssize_t oop_buf_sz;
+   ssize_t max_msg_sz;
+   int64_t max_hole_items;
+   int     pe_count;
+   int     td_count;
+   int     comms_td_count;
+   bool    use_put_nb;
+ } sortnp_opt_t;
+
+=head1 DESCRIPTION
+
+These routines do a in-place sort of binary data across PEs. Note
+that:
+
+=over
+
+=item *
+
+items will be redistributed across PEs but not sorted within each PE
+
+=item *
+
+the keys had better be flat random and independent (that is,
+randomly ordered), or nearly so
+
+=back
+
+By in-place we mean that the scratch space needed is much less than
+the size of the data to be sorted.  To support the in-place sorting
+the I<Data> array must be specially allocated: see #1 under
+L</RESTRICTIONS>.  Data loss is possible: see #6 under L</NOTES>.
+
+Sorting proceeds in three phases: first a sorter must be created, then
+one or more parallel sorts can be done, then the sorter should be destroyed.
+
+Both local sorting and communication are multi-threaded (via Loom) when possible.
+The user must correctly initialize Loom, then MppUtil, prior to
+calling the B<mpp_sortnp*> functions.
+
+=head2 Standard Routines
+
+B<mpp_sortnp_create> makes a sorter for a shared, symmetric data buffer of
+size I<max_items> items each of size I<item_sz>.  It is created to support
+sorting with exactly I<pe_count> PEs and I<td_count> threads. The
+I<pe_count> must be a power of two.  The sorter will assign each item to a
+PE by extracting the integer of size C<log2>(I<pe_count>) bits starting at
+the bit position given by I<start_bit>, in big-endian order.  Thus
+I<start_bit>=0 refers to the high order bit of the first word of each item,
+I<start_bit>=64 is the high order bit of the next word (if applicable),
+etc.  A pointer to the sorter created will be returned in I<sorter_out>.
+
+B<mpp_sortnp_destroy> destroys a previously created sorter. The user
+should ensure that all PEs in the active communicator are done sorting
+prior to calling destroy.
+
+B<mpp_sortnp> performs the actual in-place sort. The I<Data> array is
+assumed to be of size I<max_items>, which limits the number of items which
+can be returned, while I<data_count> is the number of items provided by
+this PE on input to the sort.  So in general, a user should have some slack
+space (I<max_items> minus I<data_count>) which allows for all the
+sorted items to be returned.  If insufficient space exists to hold the
+sorted items, then items will be dropped.  The value returned by
+B<mpp_sortnp> is the number of sorted items returned on the PE, so
+no greater than I<max_items>.
+
+If multiple sorts are to be performed, then a user may wish to
+pre-allocate two buffers, one for usort scratch and one for the
+out-of-place buffer.  Good sizes can be determined through user
+performance testing, or else reasonable defaults will be set by
+B<mpp_sortnp_create>, and can be retrieved by calling B<mpp_sortnp_info>.  Pointers
+to the allocated buffers are passed by I<usort_scratch> and I<oop_buf>
+parameters, respectively.  If either is NULL, then B<mpp_sortnp> will
+allocate and deallocate buffers internally as necessary.
+
+=head2 Expert Routines
+
+B<mpp_sortnp_create_expert> is identical to B<mpp_sortnp_create>
+except that it exposes the additional parameters listed below via the
+structure I<sortnp_opt_t>. Each value is used if positive, and
+otherwise a reasonable default is chosen. Using C99 structure
+initializers (or compound literals) can be quite convenient here:
+see L</EXAMPLES>.
+
+=over
+
+=item I<usort_scratch_sz>
+
+Bytes of scratch for usort().
+
+=item I<oop_buf_sz>
+
+Bytes for the out-of-place buffer that usort sorts
+into; larger values use more memory but also reduce the number of
+sorting passes and increase the possible maximum msg size.
+
+=item I<max_msg_sz>
+
+If set, the largest put (remote write) used in the
+sorting; note that I<oop_buf_sz> will be increased, if needed, to
+support the I<max_msg_sz> value.
+
+=item I<max_hole_items>
+
+Controls the maximum items moved from the top of
+the user's array to create a 'hole' to support the in-place
+sorting. Larger values can increase startup time, but decrease the
+likelihood of dropping items.  If your data is uniform then the value
+computed automatically should make drops very unlikely (roughly 1 in
+10^6 sorts).
+
+=item I<comms_td_count>
+
+If greater than 1, then use this number of threads in the data
+transfer across nodes -- requires thread-safe SHMEM.
+
+=item I<use_put_nb>
+
+If set, use non-blocking puts rather than blocking ones. On some machines,
+non-blocking puts can improve performance.
+
+=back
+
+B<mpp_sortnp_info> can be called after a successful
+B<mpp_sortnp_create> to report (via C<fprintf>) and/or retrieve internal
+parameters from the C<sortnp_t>. The behavior is controlled by these
+parameters:
+
+=over
+
+=item I<fp> 
+
+If non-NULL, then human-readable info is printed to I<fp>.
+
+=item I<uss_sz>
+
+If non-NULL, then the required usort scratch size (in bytes) is returned.
+
+=item I<oop_sz>
+
+If non-NULL, then the required out-of-place buffer size
+(in bytes) is returned.
+
+=back
+
+B<mpp_sortnp_compute_hole> estimates the size of the hole needed,
+assuming data is uniform, for a sort of I<max_items> items on
+I<pe_count> PEs so that the probability of dropping items in the sort
+is approximately I<drop_prob>.  Note this can only address one of the
+two forms of dropping mentioned in L</NOTES> #6.  The other type of
+dropping is entirely dependent on the global distribution of the user's
+data and the I<data_count> and I<max_items> values.
+
+=head1 RETURN VALUES
+
+The B<create> functions have return values as in Usort. Negative
+integers are errors, while non-negative values indicate the amount of
+scratch space needed by I<usort_scratch>.  Note that in the non-error
+case, this value is also available by calling B<mpp_sortnp_info>.
+
+B<mpp_sortnp> returns the number of sorted items returned on this PE
+(necessarily at most I<max_items>).  In general these return values
+will be different across PEs.
+
+B<mpp_sortnp_compute_hole> returns the estimated size of the hole
+derived from the input parameters.
+
+The remaining functions are void.
+
+=head1 RESTRICTIONS
+
+1. The user's I<Data> array must be remotely accessible, and therefore
+allocated via one of the mpp4 allocation routines such as C<mpp4_alloc> or
+C<mpp4_calloc>.  Similarly, I<Data> must have the same size (given
+by I<max_items>) on every PE.
+
+2. Only sorting on a power-of-2 number of PEs is supported.
+
+3. A limitation of the current implementation is that all the bits to
+be sorted on, starting at I<start_bit>, must fit within a 64-bit word.
+
+=head1 NOTES
+
+1. The necessary local sorting, to bin the data according to PE, is done by
+Loom-ified USort-ing with thumb indices.
+
+2. Sorting on subsets of PEs is supported. Use the mpp4 communicator routines
+to create and activate the desired subset(s).
+
+3. If positive I<pe_count> is not specified, then a default of PROCS
+will be used.  Similarly if I<td_count> is not specified, then a
+default value of C<loom_warp_size()> will be used.
+
+4. It is an error to create a sorter for a given value of I<pe_count>
+and I<td_count> and then sort in a context with either of those values
+is different.
+
+5. If you wish to sort within a subset of PEs (given by a communicator),
+then an example of correct order of operations would be:
+
+=over
+
+=item *
+
+initialize loom
+
+=item *
+
+initialize mpp4 library
+
+=item *
+
+do a symmetric allocation of your I<Data> array via an mpp
+allocation routine (e.g. C<mpp_alloc>)
+
+=item *
+
+create a subset via one of the C<mpp_comm_split>* routines
+
+=item *
+
+make the communicator active via C<mpp_comm_push> (or swap/switch)
+
+=item *
+
+call B<mpp_sortnp_create>
+
+=item *
+
+do one or more sorts by calls to B<mpp_sortnp>
+
+=back
+
+Now to clean up:
+
+=over
+
+=item *
+
+call C<mpp_comm_pop> to leave the subset
+
+=item *
+
+call B<mpp_sortnp_destroy>
+
+=item *
+
+call C<mpp_free> on I<Data>
+
+=item *
+
+call C<mpp_util_end> to complete the entire parallel job
+
+=back
+
+It's also possible to create the sorter in the global context
+(C<MPP_COMM_WORLD>) by setting I<pe_count> correctly, to reflect the size
+of the subset to be used.  The same is true for the Loom threads;
+USort-ing can be done in a subwarp by correctly setting I<td_count>.
+
+6. There are two potential sources of data loss during sorting:
+
+=over
+
+=item *
+
+The user must allocate sufficient space (I<max_items>) to hold the
+results.  Overprovisioning by 1% may suffice, for instance.
+
+=item *
+
+Each internal pass of sorting requires the received data to fit in
+a buffer whose slack space is of size no more than I<max_hole_items>.
+If the data is non-uniform, even locally (e.g., data on every node is
+already sorted), then the non-uniform distribution of data to PEs is
+likely to cause drops.
+
+=back
+
+=head2 Linkage
+
+Use of the B<mpp_sortnp_*> interfaces requires that the user
+application link with I<-lmpp_utilV4_sortnp>.  CMake users are
+encouraged to use the exported C<MppUtil::SortNP> target.
+
+=head2 Performance
+
+Performance of communication intensive codes like sortnp is typically
+sensitive to the details of the interconnect technology of the cluster used
+to run the code.  Testing has shown that non-blocking puts are typically
+beneficial; additionally, avoiding small message sizes (say less than a few
+KiB) results in better performance.
+
+=head1 EXAMPLES
+
+Here is a (partially complete) example to perform 100 in-place sorts,
+each of up to 2^28 16-byte items:
+
+ // init loom
+ loom_create(0, 0);
+
+ int64_t max_items  = 1L << 28;
+ int64_t item_words = 2;  // 16 byte items
+
+ // init mpp4
+ // do just one of these, depending on the machine used:
+ argc = mpp_util_init(argc, argv, mpp_init_loom(MPP_THREAD_MULTIPLE, true));  // multithreaded SHMEM
+ argc = mpp_util_init(argc, argv, mpp_init_loom(MPP_THREAD_SINGLE, false));   // single-threaded SHMEM
+
+ uint64_t *Data = mpp_alloc(max_items * item_words * sizeof(uint64_t));
+ mpp_assert(NULL != Data);
+
+ sortnp_t *sorter = NULL;
+ int64_t s = mpp_sortnp_create(max_items, item_words*sizeof(uint64_t), 0,
+                               PROCS, loom_warp_size(), &sorter);
+ mpp_assert(s >= 0);
+
+ // do 100 sorts:
+ for (int64_t iter = 0; iter < 100; iter++) {
+   // now create your data, should be less than max_items to avoid drops
+   // ...
+   // assume my_items is a count of the input items I have for the sort
+   // Note: different PEs can have different values for my_items
+   int64_t my_items = 0.99 * max_items;  // just an example
+
+   int64_t my_new_items = mpp_sortnp(Data, my_items, sorter, NULL, NULL);
+   // now process the sorted results
+ }
+ mpp_barrier(1);
+ mpp_sortnp_destroy(sorter);
+ mpp_util_end();  // this exits
+
+This example shows a call to the expert create routine, using a C99
+initializer.  Only some of the structure values have been set; the rest are
+initialized to 0 so that B<mpp_sortnp_create_expert> will pick reasonable
+defaults.
+
+ sortnp_opt_t options = {
+   .max_items        = max_items,
+   .item_sz          = item_words*sizeof(uint64_t),
+   .start_bit        = start_bit,
+   .usort_scratch_sz = usort_scratch_sz,
+   .max_msg_sz       = max_msg_sz,
+   .max_hole_items   = max_hole_items,
+   .comms_td_count   = comms_td_count,
+ };
+ ret = mpp_sortnp_create_expert( options, &sorter);
+ mpp_assert(ret >= 0);
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_comm(3)|mpp4_comm>,
+L<mpp4_comm_stack(3)|mpp4_comm_stack>,
+L<mpp4_alloc(3)|mpp4_alloc>,
+L<usort>,
+L<loom>
+
+=cut
+
+# references on correct man page style:
+#   man perlpodstyle
+#   man man-pages
+
+// Local Variables:
+// mode: cperl
+// End:

@@ -1,0 +1,100 @@
+=pod
+
+=head1 NAME
+
+mpp_hash_bytes, mpp_hash_string, mpp_hash_format, mpp_vhash_format, mpp_siphash -
+strong hash functions
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ uint64_t mpp_hash_bytes  (const void* object, size_t length);
+ uint64_t mpp_hash_string (const char* str);
+ uint64_t mpp_hash_format (const char* format, ...);
+ uint64_t mpp_vhash_format(const char *format, va_list vargs);
+ uint64_t mpp_siphash     (const uint8_t *object, size_t length, const uint64_t k[2]);
+
+=head1 DESCRIPTION
+
+These functions compute a strong hash function on their inputs,
+returning a 64-bit value.
+
+B<mpp_hash_bytes> hashes the item pointed to by I<object> of size I<length> bytes.
+
+B<mpp_hash_string> hashes the C string pointed to by I<str>.
+
+B<mpp_hash_format> takes a C<printf()>-style format string and associated
+arguments. Internally it prints them to a string, hashes it, frees the
+string and returns the 64-bit hash value.
+
+B<mpp_vhash_format> is exactly like B<mpp_hash_format> except that it
+is called with a C<va_list> argument, I<vargs>.
+
+B<mpp_siphash> hashes the item pointed to by I<object> of size I<length>
+bytes using the 128-bit key given by I<k> and the siphash algorithm.
+See L</NOTES>.
+
+=head1 RETURN VALUES
+
+Each function returns the 64-bit hash based on its inputs.
+
+=head1 NOTES
+
+1. The current version is based on the siphash algorithm, but the
+library makes no guarantees that future versions will continue to use
+the same hash function. If you need absolute reproducibility across
+different releases of the library, then you should call B<mpp_siphash>
+directly and provide your own 128-bit fixed key.
+
+2. For the current release of the library, the B<mpp_[v]hash_*> functions
+all use siphash with key:
+
+  k[0] = 0x81591f35e8ac38e9, k[1] = 0x34d523417884b34f
+
+3. B<mpp_hash_format> is used by C<mprint_all> to perform its
+deduplication of lines of output.
+
+=head1 EXAMPLES
+
+  #include <mpp_utilV4.h>
+
+  int main (int argc, char *argv[])
+  {
+    argc = mpp_util_init(argc, argv, mpp_init_null(0));  // no threading
+
+    uint64_t siphash_key[2] = {0xbad, 0xabba};
+    int64_t ndata = 1000;
+    uint8_t *data = malloc(ndata);
+
+    //all PEs initialize the data identically
+    for (int64_t i = 0; i < ndata; i++)
+      data[i] = i & 0xf;
+
+    //one PE makes its first value different
+    if (MY_PROC == (PROCS - 1))
+      data[0] = 0xff;
+
+    uint64_t data_hash = mpp_siphash (data, ndata, siphash_key);
+
+    //should see two lines of output:
+    //one hash value for MY_PROC == PROCS - 1
+    //another hash value for all other PEs
+    mprint_all(0, "hash = %016lx\n", data_hash);
+
+    free(data);
+
+    // waits for all PEs, then tears down mpp mode and exits
+    mpp_util_end();
+  }
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_print(3)|mpp4_print>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

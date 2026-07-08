@@ -1,0 +1,113 @@
+=pod
+
+=head1 NAME
+
+multisort.h, ms_sort - a supermacro for in-place sorting
+
+=head1 SYNOPSIS
+
+ #define MS_SORTTYPE Foo
+ #define MS_SORTKEY key
+ #include <multisort.h>
+
+ void ms_sort_Foo(Foo *arr, int64_t len, uint64_t mask, int64_t short_list);
+
+ #define MS_SORTTYPE Bar
+ #define MS_SORTKEY key
+ #define MS_COMPARE(A,B) ...
+ #include <multisort.h>
+
+ void ms_sort_Bar(Bar *arr, int64_t len, int64_t short_list);
+
+=head1 DESCRIPTION
+
+Including B<multisort.h> defines a function for sorting an array of
+structures on one field.  The function can either perform a quicksort using
+a provided macro for comparison, or a radix-exchange sort on a subset of
+the bits within a 64-bit integer field.
+
+You must C<#define> B<MS_SORTTYPE> to be the name of the structure type; it
+must be a single token (not something like C<struct foo>).  The name of the
+function defined by B<multisort.h> is obtained by concatenating B<ms_sort_>
+with the value of B<MS_SORTTYPE>.  You may also C<#define> B<MS_SORTKEY> to
+be the name of the structure field on which you will sort.  The default
+value of B<MS_SORTKEY> is 'C<key>'.
+
+If you define B<MS_COMPARE>, it must be a macro with two arguments that
+evaluates to an expression that compares two values of the type of
+B<MS_SORTKEY>.  In this case the function defined by B<multisort.h> will
+have three arguments I<arr>, I<len>, and I<short_list>, and will perform a
+quicksort.  If B<MS_COMPARE(A,B)> has a nonzero value, then I<A> will
+precede I<B> in the sorted array.  For example, if the B<MS_SORTKEY> field
+has a numeric type, and you write
+
+  #define MS_COMPARE(A,B) ((A) < (B))
+
+before including B<multisort.h>, then the resulting B<ms_sort_> function
+will sort the array I<arr> of length I<len> in ascending order.
+
+If B<MS_COMPARE> is not defined, then the field named by B<MS_SORTKEY> must
+be a 64-bit integer.  In this case the function defined by B<multisort.h>
+will have four arguments I<arr>, I<len>, I<mask>, and I<short_list>, and it
+will perform a radix-exchange sort, putting the structures in ascending
+order with respect to the bits under the I<mask>.  If I<mask> is zero, then
+the function will do a complete sort as if the mask were all 1s, but it
+actually examines the data and computes an optimized mask based on two
+things: which bits actually vary, and the desire of the radix-exchange sort
+to work on contiguous fields.
+
+In either case, I<short_list> can be used to optimize or alter the
+treatment of short subarrays.
+
+=over
+
+=item *
+
+If I<short_list> is positive, then subarrays of length up to I<short_list>
+will be sorted by insertion sort.
+
+=item *
+
+If I<short_list> is zero, then it is replaced by the positive value
+C<MS_SHORT_THRESH>, which defaults to 48.
+
+=item *
+
+If I<short_list> is negative, then subarrays of length up to
+|I<short_list>| will not be sorted at all.
+
+=back
+
+Both types of sorts are in-place except for a small amount of stack space.
+
+=head1 EXAMPLE
+
+By casting to a structure type, you can sort an array of any fixed-size
+type, as in the following code.
+
+  typedef struct { uint64_t key; } word_t;
+  #define MS_SORTTYPE word_t
+  #include <multisort.h>
+
+    ...
+    uint64_t array = malloc(n * sizeof(uint64_t));
+    ...
+    ms_sort_word_t((word_t *)array, n, mask, 0);
+    ...
+
+=head1 NOTES
+
+You can include B<multisort.h> more than once in the same source file, to
+create multiple sort routines for different data types.
+
+Sorting integers with the quicksort will generally be slower
+than the radix-exchange sort.
+
+=head1 SEE ALSO
+
+L<usort(7)|usort>
+L<bitops(3)|bitops>
+L<micro64(3)|micro64>
+L<xorspp(3)|xorspp>
+
+=cut

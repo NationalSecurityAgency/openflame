@@ -1,0 +1,77 @@
+=pod
+
+=head1 NAME
+
+mpp_set_pe_lock, mpp_clear_pe_lock, mpp_test_pe_lock -
+inter-PE mutexes (OpenSHMEM only)
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ void  mpp_set_pe_lock    (long *pe_lock);
+ void  mpp_clear_pe_lock  (long *pe_lock);
+ int   mpp_test_pe_lock   (long *pe_lock);
+
+=head1 DESCRIPTION
+
+These functions extend the notion of a mutex across PEs, using a
+symmetric data object specified by I<pe_lock>. They are only available for SHMEM,
+and only if the symbol C<MPP_SHMEM_LOCK> is defined (see L</NOTES>).
+
+B<mpp_set_pe_lock> sets an inter-PE mutex.
+
+B<mpp_clear_pe_lock> releases a previously set inter-PE mutex.  Releasing
+the lock does not guarantee visibility of remote changes made while holding
+the lock.  For that purpose, something like C<mpp_quiet()> is needed.
+
+B<mpp_test_pe_lock> is equivalent to B<mpp_set_pe_lock> if the lock is
+currently free.  Otherwise it just returns immediately.
+
+=head1 RETURN VALUES
+
+B<mpp_test_pe_lock> returns 0 if it acquired the lock, non-zero otherwise.
+
+=head1 NOTES
+
+The lock functions are provided, and C<MPP_SHMEM_LOCK> is defined, only
+if the underlying SHMEM implementation provides lock functions such as
+C<shmem_clear_lock>.  Not all SHMEM implementations do so.
+
+One distinguished I<pe_lock> is provided along with each
+communicator. The user can specify this communicator-specific
+I<pe_lock> by passing NULL to the functions.
+
+The scope of a lock is limited to the PEs in the active communicator.
+
+These functions are thread-safe as long as the library was called at
+runtime in thread-safe mode.
+
+=head1 EXAMPLE
+
+ // implement a 'critical region' that only one PE can enter at any given time
+
+ static long mpp_lock;  // must be symmetric
+
+ // init our lock
+ mpp_clear_pe_lock(&mpp_lock);
+ mpp_barrier(1);
+
+ // critical region - start
+ mpp_set_pe_lock(&mpp_lock);
+ foo();  // make updates to some global structure
+ mpp_quiet();  // make sure my updates are visible to all
+ mpp_clear_pe_lock(&mpp_lock);
+ // critical region - end
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_comm(3)|mpp4_comm>,
+L<mpp4_init(3)|mpp4_init>,
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

@@ -1,0 +1,34 @@
+=pod
+
+=head1 NAME
+
+usort_get_scratch_size - compute how many scratch bytes a sorter needs
+
+=head1 SYNOPSIS
+
+  #include <usort.h>
+
+  int64_t usort_get_scratch_size(usort_t* sorter, int64_t n);
+
+=head1 DESCRIPTION
+
+Returns the number of bytes of scratch space that the given sorter needs in
+order to sort I<n> items.  If I<n> is the value I<n_items> provided to
+C<usort_create()> when I<sorter> was created, then the return value will
+agree with that from C<usort_create()>.
+
+=head1 RETURN VALUES
+
+The negative value C<USORT_TOOMANYITEMS> is returned if I<n> exceeds the
+I<n_items> value used when the I<sorter> was created.  The negative value
+C<USORT_NONSENSE> is returned if I<sorter> is C<NULL> or I<n> is negative.
+Otherwise the return value is a nonnegative number, not exceeding the value
+returned by C<usort_create()> when I<sorter> was created.
+
+=head1 SEE ALSO
+
+L<usort_create(3)|usort_create>,
+L<usort_sort(3)|usort_sort>,
+L<usort(7)|usort>
+
+=cut

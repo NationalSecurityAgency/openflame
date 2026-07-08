@@ -1,0 +1,134 @@
+=pod
+
+=head1 NAME
+
+mpp_util_summarize, MPP_SUMMARY - summarize timings from an mpp_utilV4 program
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ void  mpp_util_summarize (bool full_summary_and_reset);
+
+=head1 DESCRIPTION
+
+B<mpp_util_summarize> can be called in one of two ways, depending on
+the value of the boolean argument I<full_summary_and_reset>. If the
+boolean is true then it reports full timing information for all
+modules and then resets the accumulated timing information.  If the
+boolean is false then it reports accumulated timing information and
+continues to accumulate additional timing data.  Note that
+B<mpp_util_summarize(true)> will be called once during finalization
+in B<mpp_util_fin> or B<mpp_util_end>.
+
+=head1 ENVIRONMENT
+
+The amount of internal detail provided by the timers in the library is
+controlled by the environment variable B<MPP_ACTIMER>.  The default value of '1'
+provides timing information for collectives and atomics.  This table
+shows timing coverage as B<MPP_ACTIMER> increases:
+
+  0 -> total elapsed time only
+  1 -> adds collectives
+  2 -> adds atomics
+  3 -> adds gets
+  4 -> adds puts
+
+The environment variable B<MPP_SUMMARY> allows one some control of
+the amount of detail reported when summarizing runtime statistics.
+Currently the values range from 0 (minimal detail) to 5 (most detail).
+The default value is 2 which prints per-PE actimer averages as well
+as information on the distribution of values for ones which vary
+substantially across PEs.
+
+=head1 NOTES
+
+1. In the multithreaded case, timing information needs to be
+accumulated by worker threads and pushed into the per-module global
+state provided by Actimer.  For Loom this is handled automatically.
+In other cases it is the user's responsibility to make calls to
+C<mpp_thread_ctl> as needed. Briefly, the requirements for worker threads are:
+
+On startup:
+
+  mpp_thread_ctl(MPP_OP_ACTIMER_INITIALIZE | MPP_OP_ACTIMER_START);
+
+Prior to B<mpp_util_summarize(false)>:
+
+  mpp_thread_ctl(MPP_OP_ACTIMER_ACCUM);
+
+Prior to B<mpp_util_summarize(true)>:
+
+  mpp_thread_ctl(MPP_OP_ACTIMER_ACCUM_ALL_MODULES);
+
+Prior to B<mpp_util_fin> or B<mpp_util_end>:
+
+  mpp_thread_ctl(MPP_OP_ACTIMER_STOP | MPP_OP_ACTIMER_ACCUM_ALL_MODULES);
+
+=head1 EXAMPLES
+
+The example below does the following:
+
+=over
+
+=item 1.
+
+Does some work and prints the timings, but doesn't reset the timers.
+
+=item 2.
+
+Does the same amount of work, prints the timings, and resets the timers.
+
+=item 3.
+
+Does double the work and prints the timings.
+
+=back
+
+  #include <mpp_utilV4.h>
+
+  int main (int argc, char *argv[])
+  {
+    argc = mpp_util_init(argc, argv, mpp_init_null(0));  // no threading
+
+    mprint(MY_PROC, 0, "Hello.\n");
+
+    //Do some work
+    int64_t work_chunk = 1L << 29;
+    int64_t i, total = 0;
+    for (i = 0; i < work_chunk; i++)
+      total += i * (i + MY_PROC);
+
+    //Report timings and don't reset the counters
+    mpp_util_summarize (false);
+
+    //Do the same amount of work again
+    for (i = 0; i < work_chunk; i++)
+      total += i * (i + MY_PROC);
+
+    //Report timings and reset the counters
+    mpp_util_summarize (true);
+
+    //Double the amount of work
+    work_chunk *= 2;
+    for (i = 0; i < work_chunk; i++)
+      total += i * (i + MY_PROC);
+
+    //Tear down, which makes another call to mpp_util_summarize
+    //Timing should be similar to the previous report
+    mpp_util_end();
+  }
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_job(3)|mpp4_job>,
+L<mpp4_time(3)|mpp4_time>,
+L<mpp4_init(3)|mpp4_init>,
+L<mpp4_thread(3)|mpp4_thread>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

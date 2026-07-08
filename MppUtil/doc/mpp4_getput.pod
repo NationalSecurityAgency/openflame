@@ -1,0 +1,124 @@
+=pod
+
+=head1 NAME
+
+mpp_put, mpp_put32, mpp_put64, mpp_put128, mpp_putmem, mpp_get, mpp_get32, mpp_get64, mpp_get128, mpp_getmem - point-to-point data transfers
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+Macros:
+
+ void mpp_put[_nb] (TYPE *dst, TYPE *src, size_t count, int pe);
+ void mpp_get[_nb] (TYPE *dst, TYPE *src, size_t count, int pe);
+
+Functions:
+
+ void  mpp_put32[_nb]  (void *dst, const void *src, size_t count, int pe);
+ void  mpp_put64[_nb]  (void *dst, const void *src, size_t count, int pe);
+ void  mpp_put128[_nb] (void *dst, const void *src, size_t count, int pe);
+ void  mpp_putmem[_nb] (void *dst, const void *src, size_t count, int pe);
+ void  mpp_get32[_nb]  (void *dst, const void *src, size_t count, int pe);
+ void  mpp_get64[_nb]  (void *dst, const void *src, size_t count, int pe);
+ void  mpp_get128[_nb] (void *dst, const void *src, size_t count, int pe);
+ void  mpp_getmem[_nb] (void *dst, const void *src, size_t count, int pe);
+
+=head1 DESCRIPTION
+
+These functions provide for one-sided point-to-point memory operations
+between PEs.  For each basic get or put call there is a matching
+non-blocking call, denoted by a B<_nb> suffix. See the L</NOTES>
+section for information on the non-blocking calls. All calls require
+that the remote pointer correspond to a symmetric memory location,
+so an object which is either static or allocated by C<mpp_alloc>.
+
+The B<mpp_get> class of functions retrieve I<count> elements from address
+I<src> on the remote processor I<pe>. The functions block until the
+data is delivered to the local address I<dst>.
+
+The B<mpp_put> class of functions transfer I<count> elements from address
+I<src> on the calling PE to location I<dst> on the remote processor
+I<pe>. The functions block until all data from I<src> is
+in-flight, so that the I<src> buffer can be reused. Delivery is only
+guaranteed by use of some synchronization primitive (see L<mpp4_barrier>).
+
+B<mpp_put> and B<mpp_get> are macros which call one of the available
+functions depending on sizeof(*I<dst>). It is assumed that functions
+which operate on larger items are more efficient, so the '128' functions
+will be used first, and the 'mem' operations last. It is an error to
+call B<mpp_put> and B<mpp_get> with C<void *> arguments or with
+sizeof(*I<dst>) != sizeof(*I<src>).
+
+B<mpp_put32> and B<mpp_get32> perform point-to-point transfers
+on I<count> 32-bit items.
+
+B<mpp_put64> and B<mpp_get64> perform point-to-point transfers
+on I<count> 64-bit items.
+
+B<mpp_put128> and B<mpp_get128> perform point-to-point transfers
+on I<count> 128-bit items.
+
+B<mpp_putmem> and B<mpp_getmem> perform point-to-point transfers
+on I<count> bytes.
+
+These functions B<cannot perform remote operations> on MPI. For MPI and
+null/uniprocessor cases, only references to the calling PE (i.e., local
+references) are allowed.
+
+=head1 NOTES
+
+The local pointer in each case (I<src> for puts and I<dst> for gets)
+need not be symmetric.
+
+If the user requests thread-safety at initialization time, then the
+library will either call the underlying OpenSHMEM library directly, if
+it is known to be thread-safe (e.g. Cray).  Otherwise it will attempt
+to serialize access by locks.
+
+A non-blocking get behaves like a regular get, except that data is not
+guaranteed to be available when the call returns. In general one must
+perform an C<mpp_quiet> or C<mpp_barrier> operation to ensure data has been
+delivered.
+
+A non-blocking put behaves like a regular put, except that the source
+data is not guaranteed to be entirely in-flight upon return. In
+general one must call an C<mpp_quiet> or C<mpp_barrier> operation to ensure
+that the source data is entirely in-flight. This generally means that
+code using non-blocking puts must manage multiple source buffers.
+
+The non-blocking versions (B<_nb> suffix) are intended to provide for
+additional speed by allowing for increased concurrency.
+Implementations which do not support the non-blocking operations
+simply fall back to the blocking versions. To date the gains in using
+non-blocking operations are very modest. In general pursing longer
+messages and/or multithreading may give better returns, but this is
+still an area of active investigation.
+
+=head1 EXAMPLES
+
+A simple implementation of C<set_event> using C<mpp_put>.
+
+  void
+  simple_set_event (long *event)
+  {
+    static long notify = 1;
+
+    for (int i = 0; i < PROCS; i++)
+      mpp_put(event, &notify, 1, (MY_PROC + i) % PROCS);
+  }
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_alloc(3)|mpp4_alloc>,
+L<mpp4_barrier(3)|mpp4_barrier>,
+L<mpp4_comm(3)|mpp4_comm>,
+L<mpp4_init(3)|mpp4_init>,
+L<mpp4_alloc(3)|mpp4_alloc>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

@@ -1,0 +1,120 @@
+=pod
+
+=head1 NAME
+
+mpp_balance - evenly redistribute elements of a symmetric array
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ long mpp_balance(void *data, size_t elt_size, ulong max_count, ulong my_count);
+
+=head1 DESCRIPTION
+
+The routine B<mpp_balance> deterministically rebalances the elements
+of a symmetric object pointed to by I<data> across all PEs.  In
+particular the total capacity of I<data> on each PE is I<max_count>
+items, where each item contains I<elt_size> bytes. The actual number of valid
+items on a particular PE on entry to the call is given by I<my_count>.
+
+On completion of the balance routine, the items are maximally balanced
+across PEs. So all PEs will have the same final count up to +/- 1.  In
+particular, let T be the sum of the I<my_count> values over all PEs.
+Let
+
+ q = T div PROCS
+ r = T mod PROCS
+
+Then the final counts will be:
+
+ q+1  for PEs 0..r-1  (if r>0)
+ q    for all other PEs
+
+=head1 RETURN VALUE
+
+The number of valid items after rebalancing is returned.  A return
+value less than zero indicates an error.
+
+=head1 NOTES
+
+1. All arguments except I<my_count> are required to be identical
+across all PEs.
+
+2. This routine is available for both MPI and OpenSHMEM back-ends.
+
+3. As noted above the algorithm is entirely deterministic, depending
+just on the number of PEs and their I<my_count> values.  So it's safe
+to balance several, related objects (with identical counts) using
+multiple calls to B<mpp_balance>.
+
+4. Like all mpp_utilV4 collectives, B<mpp_balance> is not
+thread-safe. It is the user's responsibility to ensure that only a
+single thread per PE is in a collective routine at any given time.
+
+=head1 EXAMPLES
+
+A small symmetric array of 1024 elements is allocated on each PE, filled
+with I<my_count> elements (I<my_count> in range 0 to 1023), and rebalanced.
+
+ #include <mpp_utilV4.h>
+ #include <xorspp.h>
+
+ int main (int argc, char *argv[])
+ {
+   argc = mpp_util_init(argc, argv, mpp_init_null(0));  // no threading
+
+   long max_count = 1024;
+
+   //init RNG
+   xors_t rng = xors_init(123456, MY_PROC);
+   long old_cnt = dxorspp(&rng) * max_count;
+   long i;
+
+   //compute the max and min counts just for printing/checking purposes
+   long max_cnt = mpp_max_long(old_cnt);
+   long min_cnt = mpp_min_long(old_cnt);
+
+   //allocate data array and put something in it
+   //compute global sum (mod 2^64) of data to use as a check
+   long *data = mpp_alloc(max_count * sizeof(long));
+   long sum0 = 0;
+   for (i = 0; i < old_cnt; i++) {
+     data[i] = xorspp(&rng);
+     sum0 += data[i];
+   }
+   sum0 = mpp_accum_long(sum0);
+
+   //rebalance
+   long new_cnt = mpp_balance(data, sizeof(long), max_count, old_cnt);
+
+   //compute global sum of rebalanced data
+   long sum1 = 0;
+   for (i = 0; i < new_cnt; i++)
+     sum1 += data[i];
+   sum1 = mpp_accum_long(sum1);
+
+   //assert the check
+   mpp_assert(sum0 == sum1);
+
+   //print max, min of old counts and the new counts
+   mprint(0, 0, "max old_cnt = %ld\n", max_cnt);
+   mprint(0, 0, "min old_cnt = %ld\n", min_cnt);
+   mprint_all(0, "new_cnt = %ld\n", new_cnt);
+
+   mpp_free(data);
+
+   // waits for all PEs, then tears down mpp mode and exits
+   mpp_util_end();
+ }
+
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

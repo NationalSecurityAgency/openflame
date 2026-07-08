@@ -1,0 +1,26 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+# Add required dependencies here with find_dependency
+find_dependency(Threads)
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/modules")
+
+if(@LIBATOMIC_REQUIRED@)
+  if(@BUILD_SHARED@)
+    find_dependency(Atomic COMPONENTS static shared)
+  else()
+    find_dependency(Atomic COMPONENTS static)
+  endif()
+endif()
+
+if(@LOOM_USE_JEMALLOC@)
+  if(@BUILD_SHARED@)
+    find_dependency(Jemalloc COMPONENTS static shared)
+  else()
+    find_dependency(Jemalloc COMPONENTS static)
+  endif()
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/LoomTargets.cmake")

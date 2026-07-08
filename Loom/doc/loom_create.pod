@@ -1,0 +1,255 @@
+=pod
+
+=head1 NAME
+
+loom_create, loom_create_tangled, loom_destroy - initializing and finalizing loom
+
+=head1 SYNOPSIS
+
+  #include <loom.h>
+  
+  int loom_create(int n_threads, uint64_t options);
+  int loom_create_tangled(int n_threads, uint64_t options);
+  int loom_destroy(uint64_t options);
+
+=head1 DESCRIPTION
+
+The B<loom_create()> function starts the operation of L<loom|loom>.  It
+creates S<I<n_threads> - 1> threads, puts them in the idle state, and
+combines them with the calling thread to form a serial root warp.  The
+result is as if C<main()> were executing a serial task, in the sense that
+the task does not complete until C<main()> ends (or B<loom_destroy()> is
+called).  If loom is already operating, however, then B<loom_create()> does
+nothing and returns an appropriate error code.
+
+If I<n_threads> is zero, then B<loom_create()> sets I<n_threads> to
+the value returned by C<loom_default_threads()>.
+
+The B<loom_create_tangled()> function works the same way as
+B<loom_create()> except that the root warp becomes tangled rather than
+serial.  This means that the calling thread will only be able to create
+subtasks by means of L<loom_ravel()|loom_enqueue>, and it will not be able
+to create subwarps.
+
+As of Loom version 3.0, B<loom_create()> and B<loom_create_tangled()>
+reject any attempt to use more than I<n>+1 threads, where I<n> is the
+the number of processors (hardware thread units) available to the calling
+process, unless the option B<LOOM_OVERSUBSCRIBE> is specified or
+the environment variable C<LOOM_OVERSUBSCRIBE> is set to a nonzero value.
+
+The B<loom_destroy()> function terminates the operation of loom.  With one
+exception, it must be called when loom is running, by the same thread that
+called B<loom_create()> or B<loom_create_tangled()> to start loom, and at a
+time when this thread's current warp is the root warp.  It waits for all
+subtasks to complete and then dissolves the root warp.  The exception is
+that B<loom_destroy()> may be called with the C<LOOM_CLEANUP> option when
+loom is not running.
+
+=head2 Thread Binding
+
+The functions B<loom_create()>, B<loom_create_tangled()>, and
+L<loom_create_spmd()|loom_create_spmd> may bind
+threads to distinct hardware units in an effort to improve performance.  By
+default, they perform binding if I<n_threads> is found to equal the number
+of available hardware units of a particular type, such as processing units
+(hardware threads), physical cores, or NUMA nodes.  For instance, if
+I<n_threads> equals the number of available physical cores, then one thread
+will be bound to each core.  Binding can be suppressed by setting the
+environment variable C<LOOM_BIND> to 0.
+
+The set of available processing units is determined primarily by the
+affinity of the process (for example, L<sched_getaffinity(2)> on
+GNU/Linux), but it can be further restricted by the environment variable
+C<LOOM_CPU_SET> or C<LOOM_LOCALITY_SET>.  At most one of these variables
+should be used; if both are set, then C<LOOM_LOCALITY_SET> is ignored.  The
+value of the variable should be a hexadecimal number.  If its I<n>th least
+significant bit (the one whose value as an integer is S<1 << I<n>>) is
+clear, then B<loom_create()> considers the processing unit with index I<n>
+to be unavailable.  The difference between the two environment variables
+is:
+
+=over
+
+=item *
+
+In C<LOOM_CPU_SET>, processing units are indexed as defined by the
+operating system (sometimes called "physical" numbering).  On Linux, for
+instance, these indices are used by L<sched_setaffinity(2)> and
+L<pthread_setaffinity_np(3)>.  The valid indices need not be contiguous,
+and the indices of hardware threads on the same physical core are typically
+not consecutive.
+
+=item *
+
+In C<LOOM_LOCALITY_SET>, processing units are indexed in an
+implementation-defined way such that the valid indices are consecutive
+integers starting at 0, and proximity of indices reflects proximity of
+units in the system topology (sometimes called "logical" numbering).  The
+indices of all the processing units within a hardware unit such as a
+physical core, socket, or NUMA node form a contiguous set.  Such a
+numbering is used by L<hwloc(7)> and L<lstopo(1)>.
+
+=back
+
+If the most recent call to B<loom_create()> or B<loom_create_tangled()>
+performed thread binding, then B<loom_destroy()> unbinds the calling
+thread.  More precisely, it restores the affinity that the thread had
+before it called B<loom_create()> or B<loom_create_tangled()>.
+
+
+=head2 Thread stack size
+
+Loom attempts to create threads with a "reasonable" stack size regardless of the
+underlying pthreads implementation. The stack size can be controlled more
+precisely by setting the C<LOOM_STACK_SIZE> environment variable to a numeric
+value at least C<PTHREAD_STACK_MIN>.
+
+
+=head1 OPTIONS
+
+Three options are currently recognized by B<loom_create()>, two of which
+are also recognized by B<loom_create_tangled()>.  The I<options> argument
+can be the bitwise OR of any subset of the three options.  If no option is
+desired, the I<options> argument should be zero.
+
+=over
+
+=item C<LOOM_BIND>
+
+Asks B<loom_create()> or B<loom_create_tangled()> to bind threads to
+hardware units, spreading out the threads as much as possible.  Loom will
+bind threads to the coarsest hardware units such that I<n_threads> does not
+exceed the number of units.  If I<n_threads> exceeds the number of
+processing units (the finest hardware units), then binding will not occur.
+For example, if there are 6 physical cores, each capable of running two
+threads simultaneously, then B<loom_create()> or B<loom_create_tangled()>
+will bind software threads to processing units if I<n_threads> is between 7
+and 12 inclusive, but no binding will occur if I<n_threads> exceeds 12.
+Setting the environment variable LOOM_BIND to 0 overrides the
+C<LOOM_BIND> option and prevents all binding.
+
+=item C<LOOM_OVERSUBSCRIBE>
+
+Asks B<loom_create()> or B<loom_create_tangled()> never to return the error
+C<LOOM_TOOMANY>, but to create the requested number of threads even if it
+exceeds the number of available processors (hardware thread units).
+
+=item C<LOOM_TEAM_SIZE>(I<t>)
+
+Asks B<loom_create()> to form the threads into teams of size I<t>.  If this
+option is omitted or I<t> is zero, then the team size becomes 1.  This
+option is not valid for B<loom_create_tangled()>.  For details on teams,
+see L<loom_begin_pattern()|loom_pattern>.
+
+=back
+
+One option is currently recognized by B<loom_destroy()>; in its absence,
+the I<options> argument should be zero.
+
+=over
+
+=item C<LOOM_CLEANUP>
+
+Tells B<loom_destroy()> to release all resources held by the loom library
+and put L<loom|loom> into an uninitialized state.  Otherwise, loom may
+retain some resources (including threads) in order to make subsequent calls
+to B<loom_create()> and/or B<loom_create_tangled()> faster.
+
+=back
+
+=head1 RETURN VALUE
+
+Both functions return zero on success and a nonzero value in case of error.
+
+=head1 ERRORS
+
+=over
+
+=item C<LOOM_EXISTS>
+
+Returned by B<loom_create()> if loom is already operating and the
+current task is serial, or by B<loom_create_tangled()> if loom is
+already operating and the current task is entangled.
+
+=item C<LOOM_CONTEXT>
+
+Returned by B<loom_create()> if loom is already operating and the current
+task is parallel or entangled.  Returned by B<loom_create_tangled()> if
+loom is already operating and the current task is parallel or serial.
+Returned by B<loom_destroy()> if the current task is parallel or is not the
+root task.
+
+=item C<LOOM_INVALID>
+
+A negative argument was passed to B<loom_create()> or
+B<loom_create_tangled()>.
+
+=item C<LOOM_NOLOOM>
+
+Returned by B<loom_destroy()> if loom is not operating and the
+C<LOOM_CLEANUP> option was not given.
+
+=item C<LOOM_PARTIAL>
+
+The B<loom_create()> or B<loom_create_tangled()> operation was partially
+successful, but not all the requested threads were created.  The number of
+available threads can be determined by calling C<loom_warp_size()>.
+
+=item C<LOOM_SYSTEM>
+
+The operation failed due to an error in a system call; B<errno>
+can be read to determine the type of error.
+
+=item C<LOOM_TOOMANY>
+
+Loom was asked to create an excessive number of threads, and the option
+C<LOOM_OVERSUBSCRIBE> was not given.
+
+=back
+
+=head1 NOTES
+
+The error condition C<LOOM_TOOMANY> is intended to catch a common mistake
+in which a large number of threads contend for a small number of CPU cores,
+typically because a parallel application was launched incorrectly.  Such a
+mistake can cause such drastic performance loss that the application
+appears to be wedged, which makes troubleshooting relatively difficult.
+
+=head1 EXAMPLES
+
+Suppose you wish to write a function that can be called either by a
+serial task or by a thread that knows nothing about loom and hence has
+has not initialized it.  Code of the following form is recommended:
+
+  int n = (preferred number of threads);
+  int loom_status = loom_create(n, 0);
+  if (loom_status != 0 && loom_status != LOOM_EXISTS)
+    (handle error here);
+  n = loom_warp_size();
+
+  ... do some work using loom ...
+
+  if (loom_status == 0 || loom_status == LOOM_PARTIAL)
+    loom_destroy(0);
+
+The call to B<loom_create()> just returns C<LOOM_EXISTS> if loom is
+already running, and the call to B<loom_destroy()> leaves loom in a
+dormant state that may make the next call to B<loom_create()>, if any,
+relatively efficient.  Aside from this possible caching behavior,
+the creation and destruction of loom should have no visible side effects.
+
+=head1 SEE ALSO
+
+L<loom_create_spmd(3)|loom_create_spmd>,
+L<loom_default_threads(3)|loom_default_threads>,
+L<loom(7)|loom>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2025, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

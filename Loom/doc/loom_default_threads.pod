@@ -1,0 +1,71 @@
+=pod
+
+=head1 NAME
+
+loom_default_threads - choose a good number of threads to launch
+
+=head1 SYNOPSIS
+
+  #include <loom.h>
+  
+  int loom_default_threads(void);
+
+=head1 DESCRIPTION
+
+The function B<loom_default_threads()> determines the total number of loom
+threads in cases where the caller of loom_create() or loom_create_spmd()
+does not specify a positive number of threads.  It can also be called
+directly.  Its return value is always a positive integer.
+
+=head1 NOTES
+
+In loom versions 1.3.0 and later, B<loom_default_threads()> examines
+characteristics of the system and the environment in the following
+sequence.  As soon as one of these characteristics yields a
+positive number, B<loom_default_threads()> returns that number.
+
+=over
+
+=item 1.
+
+The environment variable C<LOOM_THREAD_COUNT>.
+
+=item 2.
+
+The population count of the mask given by the environment
+variable C<LOOM_CPU_SET>.
+
+=item 3.
+
+The population count of the mask given by the environment
+variable C<LOOM_LOCALITY_SET>.
+
+=item 4.
+
+If the environment variable C<SLURM_NTASKS> is defined, then either the
+value of C<SLURM_CPUS_PER_TASK> if defined, or 1 if not.
+
+=item 5.
+
+The value of the environment variable C<ALPS_APP_DEPTH>.
+
+=item 6.
+
+On Linux, the number of physical cores (not hardware threads) available
+to the operating system, determined by examining files in
+F</sys/devices/system/cpu/>.
+
+=back
+
+If no information is available, then B<loom_default_threads()> returns 1.
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut
+

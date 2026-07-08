@@ -1,0 +1,44 @@
+=pod
+
+=head1 NAME
+
+loom_post_result - supply a result to the parent task
+
+=head1 SYNOPSIS
+
+  #include <loom.h>
+
+  void loom_post_result(void* result, uint64_t options);
+
+=head1 DESCRIPTION
+
+The function B<loom_post_result()> places the given I<result>, if not
+C<NULL>, onto the result queue of the parent task from which the current
+task was launched.  If I<result> is C<NULL> then B<loom_post_result()> does
+nothing.  The result queue is first in, first out.
+
+=head1 OPTIONS
+
+At present, the I<options> argument is ignored and should be zero.
+
+=head1 ERRORS
+
+Calling B<loom_post_result()> from the root task is an error, because
+there is no result queue on which to place the result.  In this case
+the call has no effect except possibly to print a warning.
+
+=head1 SEE ALSO
+
+L<loom_get_result(3)|loom_get_result>,
+L<loom_poll_result(3)|loom_get_result>,
+L<loom|loom>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

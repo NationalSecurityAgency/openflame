@@ -1,0 +1,78 @@
+// -*- mode: c; -*-
+
+// Libraries
+
+// Lustre API
+#cmakedefine01 Lustre_FOUND
+#define HAVE_LUSTREAPI             Lustre_FOUND
+#define HAVE_LUSTRE_LUSTREAPI_H    Lustre_FOUND // <lustre/lustreapi.h>
+#define HAVE_LUSTRE_LIBLUSTREAPI_H 0            // deprecated header
+
+// OpenSSL
+#cmakedefine01 OpenSSL_FOUND
+#define HAVE_SHA256 OpenSSL_FOUND
+
+// Headers
+#cmakedefine01 HAVE_HEAP
+
+// Functions
+#cmakedefine01 HAVE_MMAP
+#cmakedefine01 HAVE_ALARM
+#cmakedefine01 HAVE_GLOBALEXIT
+#cmakedefine01 HAVE_NANOSLEEP
+#cmakedefine01 HAVE_MADVISE
+#cmakedefine01 HAVE_BACKTRACE
+
+#cmakedefine01 HAVE_SCHED_GETAFFINITY
+#cmakedefine01 HAVE_CPU_ZERO
+#cmakedefine01 HAVE_CPU_EQUAL
+#define HAVE_SCHED_H (HAVE_SCHED_GETAFFINITY && HAVE_CPU_ZERO && HAVE_CPU_EQUAL)
+
+#cmakedefine01 HAVE_REGCOMP
+#cmakedefine01 HAVE_REGEXEC
+#cmakedefine01 HAVE_REGFREE
+#define HAVE_REGEX_H (HAVE_REGCOMP && HAVE_REGEXEC && HAVE_REGFREE)
+
+#cmakedefine01 HAVE_THREADSAFE_COMMS
+
+// NOTE: The following guard is needed because OPENFLAME *may* be
+// configured MPP_SINGLE_NODE=ON and CONVEY_USE_SHMEM=ON.  This is an
+// odd configuration, but would cause MppUtil to both think it has
+// some SHMEM API features (via HAVE_SHMEM* flags) while not having
+// MPP_USE_SHMEM set.
+
+#if defined(MPP_USE_SHMEM) && MPP_USE_SHMEM
+
+// SHMEM extensions
+#cmakedefine HAVE_SHMEMX_H @HAVE_SHMEMX_H@
+
+// SHMEM symbols
+#cmakedefine01 HAVE_SHMEM_THREAD_MULTIPLE
+#cmakedefine01 HAVE_SHMEMX_THREAD_MULTIPLE
+#cmakedefine01 HAVE_SHMEM_NBI
+#cmakedefine01 HAVE_SHMEM_NB
+
+// SHMEM functions
+#cmakedefine01 HAVE_SHMEM_INIT_THREAD
+#cmakedefine01 HAVE_SHMEM_INIT_THREAD_CRAY
+#cmakedefine01 HAVE_SHMEMX_INIT_THREAD
+#cmakedefine01 HAVE_SHMEMX_INIT_THREAD_CRAY
+#cmakedefine01 HAVE_SHMEMX_INIT_THREAD_SOS
+
+#cmakedefine   HAVE_SHMEM_ADDR_ACCESSIBLE    @HAVE_SHMEM_ADDR_ACCESSIBLE@
+#cmakedefine   HAVE_SHMEM_LOCAL_PTR          @HAVE_SHMEM_LOCAL_PTR@
+#cmakedefine   HAVE_SHMEM_PTR                @HAVE_SHMEM_PTR@
+#cmakedefine   HAVE_SHMEM_THREAD_REGISTER    @HAVE_SHMEM_THREAD_REGISTER@
+#cmakedefine   HAVE_SHMEM_THREAD_UNREGISTER  @HAVE_SHMEM_THREAD_UNREGISTER@
+#cmakedefine   HAVE_SHMEMX_LOCAL_PTR         @HAVE_SHMEMX_LOCAL_PTR@
+#cmakedefine   HAVE_SHMEMX_THREAD_REGISTER   @HAVE_SHMEMX_THREAD_REGISTER@
+#cmakedefine   HAVE_SHMEMX_THREAD_UNREGISTER @HAVE_SHMEMX_THREAD_UNREGISTER@
+
+#endif
+
+// Package details
+#define PACKAGE         "@PROJECT_NAME@"
+#define PACKAGE_NAME    "@PROJECT_NAME@"
+#define PACKAGE_STRING  "@PROJECT_NAME@ @PROJECT_VERSION@"
+#define PACKAGE_VERSION "@PROJECT_VERSION@"
+#define VERSION         "@PROJECT_VERSION@"

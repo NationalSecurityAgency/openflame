@@ -1,0 +1,312 @@
+=pod
+
+=head1 NAME
+
+usort - single- and multi-threaded sort optimized for uniform keys
+
+=head1 DESCRIPTION
+
+The B<usort> library provides functions intended for sorting small
+fixed-length items with fixed-length keys.  When the keys are uniformly
+distributed, the sorting can be especially efficient.  Sorting can be
+in-place or out-of-place, stable or unstable, and serial or parallel.
+Shared-memory parallel sorting is supported by means of Loom.  (For
+the legacy C<usort()> function, see L<usortx(3)|usortx>.)
+
+The primary interface to B<usort> is object-oriented.  You first call
+C<usort_create()> to create a I<sorter> for items of a given size and
+shape, using a given number of threads.  Various options can be provided
+here, such as a demand that the sort be stable (items with equal keys
+stay in their original order), or a hint that the key distribution will
+be uniform.  To use the sorter, you pass the sorter to C<usort_sort()>
+or C<usort_sort_expert()> along with the array of items to be sorted.
+You can provide either of these functions with scratch space; if you do
+not, then the function will allocate any necessary space and deallocate
+it before returning.  The same sorter can be used many times.  When you
+are finished with a sorter, you dispose of it by calling
+C<usort_destroy()>.  The intent of this design is that C<usort_create()>
+may spend some time choosing the best sorting algorithm and setting
+various internal parameters.
+
+For convenience and backward compatibility, B<usort> also provides a few
+single-threaded sorting functions that can be called without first
+creating a sorter.  The most general of these is C<usortx()>.
+
+All the B<usort> functions are thread-safe.  In particular, different
+threads or sets of threads can use the same sorter simultaneously.
+
+=head2 Resilience
+
+By default, the B<usort> functions will attempt to satisfy the caller's
+requests using whatever resources are available, even if the requests
+are unexpected.  For instance, one parameter to C<usort_create()> is the
+maximum number of items that the resulting sorter will be asked to sort.
+If you ask the sorter to sort a larger number of items, it will still do
+so, but perhaps less efficiently.  Similarly, if you apply a sorter for
+uniform keys to data with nonuniform keys, it will still work, but may
+be somewhat slower than a sorter created for nonuniform keys.  (An
+adversary could craft data that would make it far slower.)  If you ask
+for multithreaded sorting but only one thread is available, a
+single-threaded sort will be done.
+
+A sorter can be created with the option C<USORT_STRICT>, which enforces
+strict checking of all bounds and limits.  A strict sorter for uniform
+data will still sort nonuniform data, since nonuniformity can arise from
+statistical fluctuations.  But in all other cases, a strict sorter will
+return with an error code if its assumptions are violated.  This option
+is useful for testing and debugging.
+
+=head2 Sort Order and Odd-Sized Items
+
+In the primary B<usort> interface, items are compared under a mask whose
+size is the size of an item, rounded up to a multiple of 8 bytes.  The
+mask is thus an array of 64-bit words.  To compare two items, B<usort>
+ANDs them with the mask to obtain two sequences of unsigned 64-bit
+words, and then compares these sequences lexicographically.  Thus it
+starts by comparing the first words of the items, and if these are equal
+under the first word of the mask, it proceeds to the second words, and
+so on.  All comparisons are as unsigned integers; comparing keys as
+signed integers or as floating-point numbers is not currently supported.
+
+If the item size I<s> is not a multiple of 8 bytes, then the items are
+padded out to a multiple of 8 bytes before comparing them.  In effect,
+an item is padded by copying it (as by C<memcpy>) to an array of
+ceil(I<s>/8) words that was initialized to zero.  This definition
+implies that the last word of the mask is interpreted differently
+depending on the platform.  On a big-endian machine, the high-order
+S<I<s> mod 8> bytes of the last mask word are significant, and the
+remaining bytes are ignored.  On a little-endian machine, the low-order
+S<I<s> mod 8> bytes of the last mask word are significant, and the
+other bytes are ignored.
+
+On a big-endian machine, the sort order implemented by B<usort> is very
+natural: it is lexicographic order on sequences of unsigned integers of
+any size.  In particular, B<usort> could be used on such a machine to sort
+fixed-length strings of unsigned characters (bytes).  On a little-endian
+machine, however, the sort order is fundamentally based on 64-bit words,
+and care must be taken when sorting items that are interpreted
+differently.  To sort strings, for instance, one would first have to
+reverse the order of bytes within words.  For another example, suppose
+one is sorting 12-byte items, each considered as an array C<value[]> of
+three unsigned 32-bit values.  On a little-endian machine, C<value[1]>
+is most significant, followed by C<value[0]>, followed by C<value[2]>.
+
+=head2 Compressed Sorting
+
+B<Usort> supports a combination of features designed to conserve memory
+and memory bandwidth.  First is the capability mentioned above to sort
+odd-sized items.  The following item sizes are handled reasonably
+efficiently: all odd sizes up to 15 bytes, all even sizes up to 24
+bytes, and both 28 and 32 bytes.  Utility functions are provided to pack
+and unpack arrays of I<s>-byte items when I<s> is not a multiple of 8.
+
+Another capability is "compressed sorting".  If one were to sort items
+into 2^I<k> bins on I<k> key bits, then those I<k> bits would become
+redundant: they would be determined implicitly by the bin containing the
+item.  So it would be possible to remove floor(I<k>/8) bytes from each
+item and pack the items into a smaller space.  The same trick works when
+sorting in place, provided that the sorter returns a "thumb index": an
+array of 2^I<k> indices that indicate where the bin boundaries are.
+
+=head2 Limitations
+
+Usort is I<very unlikely to work> on a big-endian machine.  Although the
+code deals extensively with endianness, big-endian CPUs have become so rare
+that B<usort> has never been tested or debugged in big-endian mode.
+
+Nonuniform sorting is not well optimized yet, especially for odd-sized
+items (any size not a multiple of 8 bytes).
+
+See L<BUGS in usort_create(3)|usort_create/BUGS> for a list of advanced
+features that have not been implemented.
+
+=head2 Algorithms
+
+The guiding principle of B<usort> is that each item should make as few
+trips to and from main memory (or distant cache) as possible.  This
+principle has several implications:
+
+=over
+
+=item *
+
+Sorting should be done with a reasonably high radix, rather than
+partitioning on one bit or one pivot as in quicksort.  B<Usort> typically
+sorts on 5 or 6 bits at once.  (Using a higher radix tends to thrash the L1
+data cache.)
+
+=item *
+
+Data should be quickly partitioned into subarrays that fit into on-chip
+cache and can be efficiently sorted by a single thread.  B<Usort> therefore
+typically begins with one or two passes of radix-exchange sort, often
+multithreaded.  (Radix-exchange conserves scratch memory as well as memory
+bandwidth.)
+
+=item *
+
+Each pass of radix or radix-exchange sorting should accumulate any counts
+needed by the next pass, to avoid extra scans over the dara.
+
+=back
+
+The oldest part of B<usort> is an algorithm that performs radix sorting on the
+high bits of the keys without making counts, relying on uniformity instead.
+It performs just enough passes that insertion sort can quickly finish the
+job, again assuming uniformity.  This algorithm is a preferred part of the
+sorting plan whenever the C<USORT_UNIFORM> option is given.  If the keys
+happen not to be sufficiently uniform, bucket overflow is detected before
+it can cause any harm, and B<usort> falls back to a nonuniform sorting plan.
+
+Usort does not yet exploit fast SIMD sorting techniques.
+
+=head1 REFERENCE
+
+This section provides a brief API reference for B<usort>.  Each function
+or set of closely related functions then has its own manual page.
+
+=head2 Primary Interface
+
+=over
+
+=item C<int64_t usort_create(int64_t n_items, size_t s_item, const
+uint64_t mask[], size_t s_scratch, uint64_t options, usort_t** sorter);>
+
+L<Creates|usort_create> in C<*>I<sorter> a sorter designed to sort up to
+I<n_items> items of size I<s_item> bytes under the given I<mask>,
+limiting the amount of scratch space to I<s_scratch> bytes.  The return
+value, on success, is the actual amount of scratch space that
+C<usort_sort()> will need.  A negative return value indicates an error.
+The I<options> can specify, among other things, the number of threads to
+use and a number I<k> of "thumb bits".  If I<k> is nonzero, then the
+sorter will be able to compute and return the S<2^I<k> + 1> boundaries
+of runs of items in the output array where the I<k> leading bits of key
+are constant.
+
+=item C<void usort_destroy(usort_t* sorter);>
+
+L<Releases|usort_destroy> all storage associated with the given I<sorter>.
+
+=item C<const char* usort_error_string(int64_t error);>
+
+L<Returns|usort_error_string> a pointer to an immutable string that
+explains an error code returned by another B<usort> function.
+
+=item C<int64_t usort_get_scratch_size(usort_t* sorter, int64_t n);>
+
+L<Returns|usort_get_scratch_size> the number of bytes of scratch space that
+the given sorter needs in order to sort I<n> items.  If I<n> is the value
+I<n_items> provided to C<usort_create()> when I<sorter> was created, then
+the return value will agree with that from C<usort_create()> .
+
+=item C<int64_t usort_sort(usort_t* sorter, int64_t n_items,
+void* data, void* scratch);>
+
+L<Sorts|usort_sort> the I<data> array of I<n_items> items using the
+given I<scratch> array.  The I<data> pointer, and the I<scratch> pointer
+if given, must be 8-byte aligned if the item size is a multiple of 8 bytes,
+and otherwise must be properly aligned for the item size.  The return value
+on success is the number of items retained in the I<data> array, which under
+some sorter options can be less than I<n_items>.  A negative return value
+indicates an error.
+
+=item C<int64_t usort_sort_expert(usort_t* sorter, int64_t n_items,
+const uint64_t counts[], void* data, void* output, void* scratch,
+uint64_t thumb_index[]);>
+
+L<Sorts|usort_sort> the I<data> array as does C<usort_sort()>, but
+writes results to the I<output> array which may differ from the I<data>
+array.  Optionally fills in the array I<thumb_index> with the indices
+where the leading bits of the key change.  If the sorter was created
+with the option C<USORT_COUNTBITS>(I<n>), then the caller of
+C<usort_sort_expert()> must provide an array of I<counts> on the I<n>
+highest bits of key.
+
+=item C<void usort_cleanup(void);>
+
+L<Releases|usort_cleanup> all storage allocated by usort that is not
+associated with a particular sorter, provided that all other threads that
+have participated in usort operations have terminated.  This function is
+provided for users who wish to check for memory leaks in their code.  After
+it is called, subsequent usort operations may fail in unpredictable ways.
+
+=item C<const char usort_version[];>
+
+A string that identifies the version of usort: for example, "2.2.1".
+
+=back
+
+=head2 Convenience Functions
+
+=over
+
+=item C<void usort_pack(int64_t n_items, size_t s_item, uint64_t* source,
+void* target);>
+
+Takes the I<source> array of I<n_items> items, each item occupying the
+first I<s_item> bytes out of S<ceil(I<s_item> / 8)> words, and
+L<packs|usort_pack> the items into the target array, where they
+collectively occupy only I<n_items> * I<s_item> bytes.  The effect is
+equivalent to the following code, but usually much faster:
+
+  size_t s_words = (s_item + 7) >> 3;
+  for (int64_t i = 0; i < n_items; i++)
+    memcpy((uint8_t*)target + i * s_item, source + i * s_words, s_item);
+
+=item C<void usort_unpack(int64_t n_items, size_t s_item, void* source,
+uint64_t* target);>
+
+Takes a packed array of I<n_items> items, where the I<n>th item occupies
+the I<s_item> bytes beginning at an offset of I<n> * I<s_item> bytes from
+the I<source> address, and L<unpacks|usort_pack> them into the I<target>
+array, padding each item with zero bytes to fill S<ceil(I<s_item> / 8)>
+words.  The effect is equivalent to the following code, but usually much
+faster:
+
+  size_t s_words = (s_item + 7) >> 3;
+  memset(target, 0, n_items * (s_words << 3));
+  for (int64_t i = 0; i < n_items; i++)
+    memcpy(target + i * s_words, (uint8_t*)source + i * s_item, s_item);
+
+=item C<int64_t usort(uint64_t* x, int64_t n, int64_t lb, int64_t ub);>
+
+L<Sorts|usortx> I<n> 64-bit items with uniformly distributed keys, using
+one thread and as much internally allocated scratch space as needed for
+maximum efficiency.  The key of an item is the bitfield whose low-order
+bit is at position I<lb> (zero refers to the least-significant bit) and
+whose high-order bit is at position I<ub>.  This function is essentially
+an abbreviation for C<usortx(x, n, 8, m, NULL, 0, USORT_UNIFORM)> where
+I<m> is the mask derived from I<lb> and I<ub>.
+
+=item C<int64_t nusort(uint64_t* x, int64_t n, int64_t lb, int64_t ub);>
+
+L<Sorts|usortx> just like C<usort()> except that the keys are assumed not
+to be uniformly distributed.
+
+=item C<int64_t usortx(void* x, int64_t n, size_t s, uint64_t m,
+void* y, size_t t, uint64_t options);>
+
+In typical usage, L<sorts|usortx> the array I<x> containing I<n> items
+of size I<s> bytes each, using as key the bits under the 64-bit mask
+I<m>.  In the case of multi-word items, the mask applies only to the
+first 64-bit word of each item.  A scratch array I<y> of size I<t> bytes
+can be provided.  The meaning of the return value depends on the
+I<options> and other parameters, but a negative return value always
+indicates an error.  The L<supported options|usortx/OPTIONS> are a
+subset of those offered by L<usort_create()|usort_create>.
+
+=back
+
+=head1 SEE ALSO
+
+L<usort_cleanup(3)|usort_cleanup>,
+L<usort_create(3)|usort_create>,
+L<usort_destroy(3)|usort_destroy>,
+L<usort_error_string(3)|usort_error_string>,
+L<usort_get_scratch_size(3)|usort_get_scratch_size>,
+L<usort_pack(3)|usort_pack>,
+L<usort_sort(3)|usort_sort>,
+L<usort_sort_expert(3)|usort_sort>,
+L<usortx(3)|usortx>
+
+=cut

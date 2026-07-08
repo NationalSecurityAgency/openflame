@@ -1,0 +1,61 @@
+=pod
+
+=head1 NAME
+
+biconvey_borrow - borrow a conveyor from a biconveyor
+
+=head1 SYNOPSIS
+
+  #include <biconvey.h>
+
+  int biconvey_borrow(biconvey_t* self, convey_t** borrowed);
+
+=head1 DESCRIPTION
+
+The collective function C<biconvey_borrow()> extracts a conveyor from the
+biconveyor I<self> and places it in *I<borrowed>.  This operation is valid
+only if the biconveyor is dormant: after construction or
+C<biconvey_reset()> and before C<biconvey_begin()>.  The conveyor has the
+same parameters as the biconveyor, and is initially dormant.  It must be
+returned to the dormant state before the biconveyor can be used again.
+
+=head1 RETURN VALUE
+
+The return value is C<convey_OK> (positive) on success or a negative value
+on error.
+
+=head1 ERRORS
+
+The constants that define negative return values are not exposed, but one
+can call C<convey_error_string()> to convert an error code to a string for
+printing.  The error conditions that B<biconvey_advance()> can report
+are:
+
+=over
+
+=item *
+
+The biconveyor is C<NULL>, or the pointer I<borrowed> is C<NULL>.
+
+=item *
+
+The biconveyor is in the wrong state (not 'dormant')
+
+=back
+
+=head1 SEE ALSO
+
+L<biconvey_begin(3)|biconvey_begin>,
+L<biconvey_reset(3)|biconvey_reset>,
+L<biconveyors(7)|biconveyors>,
+L<conveyors(7)|conveyors>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

@@ -1,0 +1,92 @@
+=pod
+
+=head1 NAME
+
+mpp_scan_sum_long, mpp_scan_min_long, mpp_scan_max_long, mpp_scan_xor_long,
+mpp_scan_sum_double, mpp_scan_min_double, mpp_scan_max_double -
+scalar prefix scan operations across PEs
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ enum mpp_scan_e {
+   mpp_exclusive=0, mpp_inclusive=1
+ };
+
+ long   mpp_scan_sum_long   (long   val, enum mpp_scan_e which_scan);
+ long   mpp_scan_min_long   (long   val, enum mpp_scan_e which_scan);
+ long   mpp_scan_max_long   (long   val, enum mpp_scan_e which_scan);
+ long   mpp_scan_xor_long   (long   val, enum mpp_scan_e which_scan);
+ double mpp_scan_sum_double (double val, enum mpp_scan_e which_scan);
+ double mpp_scan_min_double (double val, enum mpp_scan_e which_scan);
+ double mpp_scan_max_double (double val, enum mpp_scan_e which_scan);
+
+=head1 DESCRIPTION
+
+These routines perform scalar prefix scan operations of values that
+are either longs or doubles.  The supported operations for longs are
+sum, min, max, and xor.  For doubles the operations are sum, min, and
+max.  Both exclusive and inclusive scans are supported, and are
+selected via the I<which_scan> option.
+
+On a given PE i, the value returned is the result of
+applying the specified operation to data given by I<val> on all PEs j
+where j < i (in the I<mpp_exclusive> case) or
+j <= i (in the I<mpp_inclusive> case).
+
+=head1 ERRORS
+
+For all the routines that operate on floating-point data, if a NaN is
+provided as input, the function reports an error and calls B<mpp_exit>.
+
+=head1 NOTES
+
+1. In the case of exclusive scans, it is recommended that portable
+code not make use of the value returned on PE 0, as this corresponds
+to a scan on zero elements.  That being said, the current
+implementation has this behavior:
+
+  operation(s)    type      mpp_exclusive result on PE 0
+  ------------    ----      ----------------------------
+  sum, xor        long      0
+  min             long      LONG_MAX
+  max             long      LONG_MIN
+  sum             double    0.0
+  min             double    HUGE_VAL
+  max             double    -HUGE_VAL
+
+2. If you wish to do a scan of boolean values, say by AND and OR, this
+can be achieved by using, respectively, the calls B<mpp_scan_min_long>
+and B<mpp_scan_max_long>.
+
+3. Like all mpp_utilV4 collectives, these routines are not
+thread-safe. It is the user's responsibility to ensure that only a
+single thread per PE is in a collective routine at any given time.
+
+=head1 EXAMPLES
+
+  long ans = mpp_scan_sum_long(MY_PROC, mpp_inclusive);
+  mprint(MY_PROC, 0, "sum of 0..%ld is %ld\n", MY_PROC, ans);
+
+  sample output from 8 PEs:
+
+  PE 0 Td  0: main> sum of 0..0 is 0
+  PE 2 Td  0: main> sum of 0..2 is 3
+  PE 6 Td  0: main> sum of 0..6 is 21
+  PE 1 Td  0: main> sum of 0..1 is 1
+  PE 4 Td  0: main> sum of 0..4 is 10
+  PE 7 Td  0: main> sum of 0..7 is 28
+  PE 3 Td  0: main> sum of 0..3 is 6
+  PE 5 Td  0: main> sum of 0..5 is 15
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_comm(3)|mpp4_comm>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

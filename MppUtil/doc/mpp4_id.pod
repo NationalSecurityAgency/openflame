@@ -1,0 +1,137 @@
+=pod
+
+=head1 NAME
+
+mpp_my_proc, MY_PROC, mpp_procs, PROCS, mpp_rel_to_abs_proc,
+mpp_my_abs_proc, mpp_mimd, mpp_hostname, mpp_node_query,
+MPP_NODE_CREATE_LIST - PE identification functions
+
+=head1 SYNOPSIS
+
+ #include <mpp_utilV4.h>
+
+ long MY_PROC;
+ long PROCS;
+
+ static inline long mpp_my_proc (mpp_comm_t comm);
+ static inline long mpp_procs (mpp_comm_t comm);
+ static inline long mpp_rel_to_abs_proc (mpp_comm_t comm, int pe);
+ static inline long mpp_my_abs_proc (mpp_comm_t comm);
+ int mpp_mimd (void);
+ const char *mpp_hostname (void);
+
+ mpp_node_t mpp_node_query (ulong opt);
+
+ typedef struct {
+   int *list;         // list of PEs on this PEs node which is
+                      //   optionally allocated and returned
+   int  pe_count;     // number of PEs on this node
+   int  pe_index;     // index of this PE on this node
+   int  node_count;   // total nodes
+   bool contiguous;   // set if PEs on this node are contiguous
+   bool homogeneous;  // set if all nodes have same pe_count and
+                      //   consistent values for contiguous
+ } mpp_node_t;
+
+
+=head1 DESCRIPTION
+
+These routines provide various identification functions for PEs.
+
+B<MY_PROC> is the 0-up index of this PE in the current active
+communicator.
+
+B<PROCS> is the number of PEs in the current active communicator.
+
+B<mpp_my_proc> returns the 0-up index of the calling PE in the
+communicator I<comm>.
+
+B<mpp_procs> returns the number of PEs in the communicator I<comm>.
+
+B<mpp_rel_to_abs_proc> returns a global PE number (i.e., with respect to
+MPP_COMM_WORLD) for PE I<pe> in the communicator I<comm>.
+
+B<mpp_my_abs_proc> returns a global PE number for the calling PE in the
+communicator I<comm>.
+
+B<mpp_mimd> is a runtime function equivalent to the C<MPP_MIMD> macro.
+It returns 1 when the library is built in a true parallel environment
+(OpenSHMEM, MPI) and 0 otherwise.
+
+B<mpp_hostname> returns a string containing the hostname of the node.
+The string is returned in static space held by the library so it should
+not be modified (and cannot be freed) by the caller.
+
+B<mpp_node_query> is a collective routine which discovers the node
+topology for the parallel job. In particular, it discovers which PEs
+are on the same shared-memory domain (i.e. node). A C<mpp_node_t> is
+returned which includes these elements:
+
+  pe_count    - the number of PEs on this node (>= 1)
+  pe_index    - the index of the calling PE on the node, in [0,pe_count)
+  node_count  - the total count of nodes in this job
+  contiguous  - set if PEs on the node form a consecutive set of integers
+  homogeneous - set if every node has the same pe_count and if the value
+                of contiguous agrees on all nodes (all true or all false)
+  list        - a list of all PEs on this node
+
+The C<list> is only allocated and populated if B<MPP_NODE_CREATE_LIST>
+is passed in I<opt>.  Otherwise C<list> is set to C<NULL>.
+
+=head1 NOTES
+
+Like all mpp_utilV4 collectives, B<mpp_node_query> is not thread-safe.
+It is the user's responsibility to ensure that only a single thread
+per PE is in a collective routine at any given time.
+
+B<mpp_node_query> currently uses a hash of each PE's hostname to
+determine node identity. In the future, alternate options could be
+added (via I<opt>) to determine affinity, such as the use of C<mpp_ptr>.
+Note that this function should only be called in the global
+context, that is, when the current communicator is C<MPP_COMM_WORLD>.
+
+The remaining functions are not collective and are thread-safe as long
+as the library was called at runtime in thread-safe mode.
+
+B<MY_PROC> is implemented as C<mpp_my_proc(MPP_COMM_CURR)>.  For historical
+reasons C<SELF> is defined in the same manner, but use of C<SELF> is
+deprecated.
+
+B<PROCS> is implemented as C<mpp_procs(MPP_COMM_CURR)>.
+
+=head1 EXAMPLES
+
+  #include "mpp_utilV4.h"
+
+  int
+  main(int argc, char *argv[])
+  {
+    argc = mpp_util_init(argc, argv, mpp_init_null(0)); // no threading
+
+    mpp_node_t job = mpp_node_query(0);
+
+    //print the number of pes per node on all PEs
+    mprint_all(0, "pes_per_node = %d\n", job.pe_count);
+
+    //print an ERROR if the PE layout is not homogeneous
+    //This can be triggered by running the job with certain
+    //PE configurations under Slurm.
+    if (!job.homogeneous) {
+      mprint(0, 0, "ERROR: the layout of PEs on nodes is not homogeneous\n");
+      mpp_exit(1);
+    }
+
+    return mpp_util_fin();
+  }
+
+=head1 SEE ALSO
+
+L<mpp_utilV4(3)|mpp_utilV4>,
+L<mpp4_comm(3)|mpp4_comm>,
+L<mpp4_macro(3)|mpp4_macro>
+
+=cut
+
+// Local Variables:
+// mode: cperl
+// End:

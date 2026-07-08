@@ -1,0 +1,55 @@
+=pod
+
+=head1 NAME
+
+Loom_Begin_Serial, loom_end_serial - temporarily convert a task from parallel to serial
+
+=head1 SYNOPSIS
+
+  #include <loom.h>
+
+  bool Loom_Begin_Serial(void);
+  void loom_end_serial(void);
+
+=head1 DESCRIPTION
+
+These functions enable a parallel warp to divide itself temporarily into a
+primary thread and a pool of workers.  B<Loom_Begin_Serial()> is a
+collective operation: it must be called by all the threads in a parallel
+warp, and it serves as an implicit barrier.  After all the threads have
+called it, the warp becomes serial and the task becomes serial.  One
+arbitrarily chosen thread, called the I<primary>, remains active; it returns
+from B<Loom_Begin_Serial()> with the value C<true>, and is associated with
+the task.  The other threads become idle.
+
+The serial task thus formed is considered complete when the primary thread
+calls B<loom_end_serial()> and all its subtasks have completed.  At this
+point, the other threads in the warp return from B<Loom_Begin_Serial()>
+with the value C<false>.  The function B<loom_end_serial()> is similar
+to loom_wait() in that the calling thread can help work on subtasks.
+
+=head1 EXAMPLES
+
+These functions are intended to be used in code of the following form:
+
+  if (Loom_Begin_Serial()) {
+
+    ... one thread will execute this block,
+        with the other threads serving as workers ...
+
+    loom_end_serial();
+  }
+
+=head1 SEE ALSO
+
+L<loom_enqueue_serial(3)|loom_enqueue>, loom_wait, L<loom(7)|loom>
+
+=head1 COPYRIGHT
+
+Copyright (c) 2024, Institute for Defense Analyses.
+730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+
+This material may be reproduced by or for the US Government
+pursuant to all applicable FAR and DFARS clauses.
+
+=cut

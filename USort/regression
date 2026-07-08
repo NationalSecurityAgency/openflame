@@ -1,0 +1,120 @@
+#!/bin/sh
+
+## Copyright (c) 2025, Institute for Defense Analyses.
+## 730 Glebe Rd; Alexandria, VA 22305-3086; 703-845-2500.
+##
+## This material may be reproduced by or for the US Government
+## pursuant to all applicable FAR and DFARS clauses.
+
+export LOOM_OVERSUBSCRIBE=1
+fail=0
+ntest=0
+failed=""
+runtest() {
+  cmd="$@"
+  if ! $cmd; then
+    fail=$(expr $fail + 1)
+    if [ -z "$failed" ]; then
+      failed="$cmd"
+    else
+      failed="$failed;$cmd"
+    fi
+  fi
+  ntest=$(expr $ntest + 1)
+}
+
+runtest ./utest -V0 -u 1000
+runtest ./utest -V0 -u -t2 1000
+runtest ./utest -V0 -u -= -s8000 1000
+runtest ./utest -V0 -u -= -t2 -s8000 1000
+runtest ./utest -V0 -u -o -t4 1000
+runtest ./utest -V0 -u -s20000 1000
+runtest ./utest -V0 -u -s40000 -x8 1000
+runtest ./utest -V0 -ur -s40000 1000 3ff
+runtest ./utest -V0 -r -s400 50 1f
+runtest ./utest -V0 -x5 -s8000 1000 ffff
+runtest ./utest -V0 -r -x8 -s8000 1000 ffff
+runtest ./utest -V0 -z16 -s8000 500 ffff ffff
+runtest ./utest -V0 -ur -s40000 1000
+runtest ./utest -V0 -u -s1048576 -z16 21499
+runtest ./utest -V0 -u -s1048576 -z16 21499 efdaffffffc00000
+runtest ./utest -V0 -u -s262144 -z16 21499 efdaffffffc00000
+runtest ./utest -V0 -R -N10 -u -c1 -F51 -z24 -s16384 275 001fef7fbdfebfe0
+runtest ./utest -V0 -u -z24 -x5 -s2633368 664 0007fe0000000000 03ffffc300000070 c00
+runtest ./utest -V0 -ur -z8 -s512 -c3 -x1 144 78000003337f81fe
+runtest ./utest -V0 -uaorg -c3 -z24 -t2 -s2097152 18286 1ff8fff8000000 7fffffffc0 7fffc033f8000078
+runtest ./utest -V0 -ug -z8 -t8 -s8192 8563 000030000fe3fc00
+runtest ./utest -V0 -ug -x3 -z16 -t10 -s7434880 464680 0 ffc01ffffe0
+runtest ./utest -V0 -u -z40 -c5 -s65536 10000
+runtest ./utest -V0 -uag -z40 -s32 1773 0 0 0 3fffc0000 3f000013f1ff0
+runtest ./utest -V0 -u= -x2 -z24 -t10 -s8629920 359580 01fc000000000000 1ffff800000 7f0000020000
+runtest ./utest -V0 -uorg -x4 -z16 -t2 -s128 41178 3fe07ffffe000000 1ff800000000
+runtest ./utest -V0 -uaog -z40 -x3 44593 0 0003c00000000000
+runtest ./utest -V0 -r -z16 -x7 -s8192 117 0 000001ffffffffe0
+runtest ./utest -V0 -uag -z32 -x1 -s16384 78036 0001000000000000
+runtest ./utest -V0 -ud= -z24 -x9 34710 7fc0000000000000 0 0
+runtest ./utest -V0 -F32 -u= -z24 -t4 -s126384 5266 300000004 3fffffffffc000 3ffffff800
+runtest ./utest -V0 -uk -s1048756 100000
+runtest ./utest -V0 -uk -t2 -s1048756 100000
+runtest ./utest -V0 -ud= -t2 10000
+runtest ./utest -V0 -ukarg= -z40 -t16 -x8 -s953760 23844 1fffffffffff0 0 0 7ffff00000000 0
+runtest ./utest -V0 -ukog -s128 -x7 538 7f99f7fffe01ff00
+runtest ./utest -V0 -ukg -z24 -s8192 -x2 201723 0 1ffffffc3ffff 7fffc00f800000
+runtest ./utest -V0 -t4 -s80000 10000 ffffffff
+runtest ./utest -V0 -ukrg -t4 -s64 28 000fffc000000000
+runtest ./utest -V0 -uaor= -t14 -z32 -s49920 -x5 1560 1fffffff800 fff9fffffffc0000 fc000ffff87fe 0
+runtest ./utest -V0 -u= -z24 -c12 -x8 -s13880304 578346 3ffc0000fff8000 7f8007fffff c040ffffe3ffc0
+runtest ./utest -V0 -ug= -z16 -x5 -s1048576 24836 1fffe000 0
+runtest ./utest -V0 -ukag= -z16 -t14 -s32768 -x4 797 3fc00f9fffffc000 00fffcffffffff00
+runtest ./utest -V0 -uk%aor= -z16 -x4 -s1594560 99660 01ffce1c007fe07c ffffe000f80
+runtest ./utest -V0 -u%ad -x10 -s16384 3166 03fffffffffff800
+runtest ./utest -V0 -u%ao -c4 -x14 -s16384 45400 3ffffffffffff800
+runtest ./utest -V0 -uk%aog -z16 -s2048 -x14 23392 0000007ffffff0fe 01e00000007ffff8
+runtest ./utest -V0 -uk%a=g -t4 -s4194304 -x1 87299 00200003e1000018
+runtest ./utest -V0 -u%rg -z24 -t6 -c5 -x1 -s256 2857 00000000fc3ffc00 0 7ffc020002000
+runtest ./utest -V0 -ukg -z24 -s32768 41699 e7ffffffff000000 0 01fc000007ffe7fc
+runtest ./utest -V0 -%or -x6 -z40 -s6415400 160385 0ffffffffffffc00 3ffffffffff00000 0 0 0
+runtest ./utest -V0 -u%o -c2 -x1 -s1048576 196730 000000018003fffc
+runtest ./utest -V0 -rg -t4 -s4096 127726 0000ffffffffc000
+runtest ./utest -V0 -r -z16 -t6 -s8192 -c3 -x4 1877 07ffe00000000000 7ffffff80
+runtest ./utest -V0 -r -z24 -s8192 -c2 -x1 207862 c000000000 1ffdfe000fffff80 0
+runtest ./utest -V0 -adm -z24 -t2 19435 0 0 00c00004001ffff0
+runtest ./utest -V0 -arg -z32 -t4 -s1024 36246 0 1f80000000 7dc007ffc101ff80 7ffffffffffffff0
+runtest ./utest -V0 -uk%a= -S3 -z24 -c6 -s2097152 -x17 71241 1ffff8 0 0
+runtest ./utest -V0 -d -z6 1000 fc0000000000
+runtest ./utest -V0 -d -z3 512 fc0000
+runtest ./utest -V0 -z5 1000 ffff000000
+runtest ./utest -V0 -uk -z5 -x8 -s2048 4000 ffff000000
+runtest ./utest -V0 -uar -z12 -s8 927 0 ffffff00
+runtest ./utest -V0 -a% -z12 -x2 22 0001fe0040000000 ffffc000
+runtest ./utest -V0 -u%og -z15 -x1 -s1048576 27160 000800007f03ff80 0
+runtest ./utest -V0 -ar% -z13 -s1024 -c1 -x1 479 1fc000 fffffffff0
+runtest ./utest -V0 -uk%rg -z3 -x1 -s16384 62884 1c0
+runtest ./utest -V0 -uk%a=g -z4 -s975752 -x12 243938 000000000ffff03c
+runtest ./utest -V0 -uaog -z40 -s1048576 641 fffffff8 7fffc0 7ffffffffffff800 1fe00000000 0
+runtest ./utest -V0 -g -z38 -t8 -s4096 1785 0 0 fffff80000000000 30000 c0000f0007f8
+runtest ./utest -V0 -org -t16 -z38 -s131072 25794 fff800000000 ff800 1fffffffe0 0ffc0001fffff000 fe0000000070
+runtest ./utest -V0 -ukorg -z28 -s1048576 46410 0 0 00ffffff7fffffe0 0
+runtest ./utest -V0 -dm= -z20 480 0 007c3ffff0000000 0
+runtest ./utest -V0 -a% -z18 -c6 -x16 -s33554432 6711 ffff 0 0
+runtest ./utest -V0 -u -z25 -c13 -s16777216 646280 ffffffffe0000000 007fe00000fff000 07fffffff8000000 0
+runtest ./utest -V0 -ur -S101 -c5 -z5 -t8 -s1048576 1695119 3f7fffe000
+runtest ./utest -V0 -S10456 -ur -z5 -t1 -s131072 1008 3ffe000
+runtest ./utest -V0 -S10637 -R -ur -z4 -t1 -s32768 575 7fe0
+runtest ./utest -V0 -uarg -F30 -z17 -t1 -s2796160 10645 ffffffff8 1ff00000 0
+runtest ./utest -V0 -u%= -F36 -z36 -x1 -s262144 -t16 2688 0000007f0003fe00 0 0 0 0
+runtest ./utest -V0 -ua=g -B -z12 -t10 -s17492316 -x1 1457693 fff0003ff1e0000e 0
+
+pass=$(expr $ntest - $fail)
+echo "Passed $pass/$ntest regression tests"
+if [ $pass -eq $ntest ]; then
+  exit 0
+else
+  echo ""
+  echo "Failed:"
+  IFS=";"
+  for test in $failed; do
+    echo "$test"
+  done
+  exit 1
+fi
