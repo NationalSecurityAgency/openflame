@@ -1,0 +1,34 @@
+#ifndef CONVEY_CONFIG_H
+#define CONVEY_CONFIG_H
+
+#cmakedefine01 HAVE_INTTYPES_H
+#cmakedefine01 HAVE_UNISTD_H
+#cmakedefine01 HAVE_STDALIGN_H
+#cmakedefine01 HAVE_STDATOMIC_H
+#cmakedefine01 HAVE__ATOMIC_UINT64_T
+#cmakedefine01 HAVE_USABLE_ATOMICS
+#cmakedefine01 HAVE_MPP_UTIL
+#cmakedefine01 HAVE_SHMEM_PTR
+#cmakedefine01 HAVE_SHMEM_PUTMEM_NBI
+#cmakedefine01 HAVE_SHMEM_FREE
+#cmakedefine01 HAVE_SHMEM_ALIGN
+#cmakedefine01 HAVE_SHMEM_GLOBAL_EXIT
+#cmakedefine01 HAVE_SHMEMX_ALLTOALLV
+#cmakedefine01 HAVE_SHMEMX_PUTMEM_SIGNAL
+#cmakedefine01 HAVE_SHMEMX_TEAM_ALLTOALLV
+#cmakedefine01 HAVE_SSSE3
+#cmakedefine01 HAVE_AVX2
+#cmakedefine01 HAVE_BMI2
+#cmakedefine01 HAVE_GETHOSTNAME
+#cmakedefine01 HAVE_OPTRESET
+#cmakedefine01 HAVE_MATH_LIB
+#cmakedefine01 MPP_RAW_MPI
+#cmakedefine01 MPP_RAW_SHMEM
+#cmakedefine01 ENABLE_PROFILING
+#cmakedefine01 ENABLE_NONBLOCKING
+
+#define PACKAGE_NAME "@PACKAGE_NAME@"
+#define PACKAGE_VERSION "@PACKAGE_VERSION@"
+#define CONVEY_BUFFER_SIZE @CONVEY_BUFFER_SIZE@
+
+#endif
